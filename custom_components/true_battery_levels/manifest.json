@@ -16,5 +16,5 @@
     "custom_components.true_battery_levels"
   ],
   "requirements": [],
-  "version": "0.6.0"
+  "version": "0.6.1"
 }

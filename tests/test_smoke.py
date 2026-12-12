@@ -402,3 +402,28 @@ async def test_setup_and_add_button_show_checklist(hass):
     # Nothing left
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert result["reason"] == "no_devices"
+
+
+
+async def test_deleting_main_entry_removes_everything(hass):
+    src_entry = MockConfigEntry(domain="zha"); src_entry.add_to_hass(hass)
+    reg, dreg = er.async_get(hass), dr.async_get(hass)
+    ids = []
+    for i in range(3):
+        dev = dreg.async_get_or_create(config_entry_id=src_entry.entry_id, identifiers={("zha", f"r{i}")}, name=f"Dev {i}")
+        reg.async_get_or_create("sensor", "zha", f"r{i}-battery", device_id=dev.id, original_device_class="battery", suggested_object_id=f"r{i}_battery")
+        hass.states.async_set(f"sensor.r{i}_battery", "50", {"device_class": "battery"})
+        ids.append(dev.id)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": ids[:2]})
+    hub = result["result"]
+    await hass.async_block_till_done()
+    assert len(hass.config_entries.async_entries(DOMAIN, include_ignore=True)) == 4  # hub, 2 devices, 1 ignored
+
+    await hass.config_entries.async_remove(hub.entry_id)
+    await hass.async_block_till_done()
+    assert hass.config_entries.async_entries(DOMAIN, include_ignore=True) == []
+
+    # Fresh first run shows the full checklist again
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["step_id"] == "user" and result["description_placeholders"]["count"] == "3"

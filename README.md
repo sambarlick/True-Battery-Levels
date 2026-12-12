@@ -41,6 +41,10 @@ Phones and tablets (`mobile_app`) are left out of discovery by default. You can 
 
 To add more devices later, press **Add service** on the integration's page, or use **Configure → Add devices**. New devices show up as a single *New battery devices found* card under Discovered, which opens the same checklist. They can also be added automatically (see Settings).
 
+## Removing
+
+Delete the **True Battery Levels** entry (the main one, not a device) to remove the whole integration: every device, the Ignored list and saved model settings. To remove a single device, delete just that device's entry.
+
 ## Entities (per device)
 
 | Entity | Description |
