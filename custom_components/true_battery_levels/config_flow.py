@@ -23,7 +23,8 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from .chemistry import BATTERY_TYPES, USER_CHEMISTRIES, resolve_battery
+from .chemistry import BATTERY_TYPES, USER_CHEMISTRIES
+from .detection import CHEMISTRY_LABELS, Detection, detect
 from .const import (
     AUTO,
     CONF_BATTERY_QUANTITY,
@@ -42,43 +43,58 @@ from .const import (
     ENTRY_TYPE_DEVICE,
     ENTRY_TYPE_HUB,
     HUB_UNIQUE_ID,
+    MODE_ASK,
+    MODE_AUTO,
     MODE_DEFAULT,
+    MODE_OFF,
     EXCLUSION_SUGGESTIONS,
     REPLACEMENT_MODES,
 )
 from .hub import get_hub_entry, get_hub_options
-from .source import candidate_devices, find_sources, read_reported, read_voltage
+from .source import candidate_devices
 
 
-def _device_schema() -> vol.Schema:
+MODE_LABELS = {
+    MODE_AUTO: "Auto: record it",
+    MODE_ASK: "Ask: raise a repair to confirm",
+    MODE_OFF: "Off: button only",
+}
+
+
+def _select(options: list[SelectOptionDict]) -> SelectSelector:
+    return SelectSelector(SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN))
+
+
+def _device_schema(det: Detection, global_mode: str) -> vol.Schema:
+    """Device form; each Auto choice shows what auto-detection found."""
     return vol.Schema(
         {
-            vol.Required(CONF_BATTERY_TYPE): SelectSelector(
-                SelectSelectorConfig(
-                    options=[AUTO, *BATTERY_TYPES],
-                    mode=SelectSelectorMode.DROPDOWN,
-                    translation_key="battery_type",
-                )
+            vol.Required(CONF_BATTERY_TYPE): _select(
+                [SelectOptionDict(value=AUTO, label=det.type_label)]
+                + [SelectOptionDict(value=t, label=t) for t in BATTERY_TYPES]
             ),
-            vol.Required(CONF_BATTERY_QUANTITY): NumberSelector(
-                NumberSelectorConfig(min=0, max=8, step=1, mode=NumberSelectorMode.BOX)
+            vol.Required(CONF_BATTERY_QUANTITY): _select(
+                [SelectOptionDict(value=AUTO, label=det.quantity_label)]
+                + [SelectOptionDict(value=str(n), label=str(n)) for n in range(1, 7)]
             ),
-            vol.Required(CONF_CHEMISTRY): SelectSelector(
-                SelectSelectorConfig(
-                    options=[AUTO, *USER_CHEMISTRIES],
-                    mode=SelectSelectorMode.DROPDOWN,
-                    translation_key="chemistry",
-                )
+            vol.Required(CONF_CHEMISTRY): _select(
+                [SelectOptionDict(value=AUTO, label=det.chemistry_label)]
+                + [SelectOptionDict(value=c, label=CHEMISTRY_LABELS[c]) for c in USER_CHEMISTRIES]
             ),
-            vol.Required(CONF_REPLACEMENT_MODE): SelectSelector(
-                SelectSelectorConfig(
-                    options=[MODE_DEFAULT, *REPLACEMENT_MODES],
-                    mode=SelectSelectorMode.DROPDOWN,
-                    translation_key="replacement_mode",
-                )
+            vol.Required(CONF_REPLACEMENT_MODE): _select(
+                [SelectOptionDict(value=MODE_DEFAULT, label=f"Use global default ({MODE_LABELS[global_mode]})")]
+                + [SelectOptionDict(value=m, label=MODE_LABELS[m]) for m in REPLACEMENT_MODES]
             ),
         }
     )
+
+
+def _form_values(options: dict[str, Any]) -> dict[str, Any]:
+    """Stored options -> form values (quantity is stored as int, 0 = auto)."""
+    values = {**DEFAULT_DEVICE_OPTIONS, **options}
+    qty = int(values[CONF_BATTERY_QUANTITY] or 0)
+    values[CONF_BATTERY_QUANTITY] = str(qty) if qty else AUTO
+    return values
 
 
 def _hub_schema() -> vol.Schema:
@@ -110,7 +126,8 @@ def _hub_schema() -> vol.Schema:
 
 
 def _clean_device(user_input: dict[str, Any]) -> dict[str, Any]:
-    return {**user_input, CONF_BATTERY_QUANTITY: int(user_input[CONF_BATTERY_QUANTITY])}
+    qty = user_input[CONF_BATTERY_QUANTITY]
+    return {**user_input, CONF_BATTERY_QUANTITY: 0 if qty == AUTO else int(qty)}
 
 
 def _clean_hub(user_input: dict[str, Any]) -> dict[str, Any]:
@@ -120,26 +137,6 @@ def _clean_hub(user_input: dict[str, Any]) -> dict[str, Any]:
         CONF_LOW_THRESHOLD: int(user_input[CONF_LOW_THRESHOLD]),
         CONF_SILENCE_FACTOR: float(user_input[CONF_SILENCE_FACTOR]),
     }
-
-
-def _describe_detection(hass: HomeAssistant, device_id: str) -> str:
-    """One-line summary of what was detected, shown on the confirm form."""
-    src = find_sources(hass, device_id)
-    if src is None:
-        return "No battery sensor found yet."
-    voltage = read_voltage(hass, src)
-    reported_type, reported_qty = read_reported(hass, src)
-    res = resolve_battery(voltage, reported_type, reported_qty, None, None)
-    parts = [f"Source: {src.platform}"]
-    if res.battery_type:
-        qty = f"{res.quantity} × " if res.quantity else ""
-        parts.append(f"Battery: {qty}{res.battery_type} ({res.type_source})")
-    elif res.cell:
-        parts.append(f"Battery: {res.cell} cell, type unknown")
-    else:
-        parts.append("Battery: unknown, please set below")
-    parts.append(f"Voltage: {voltage:.2f} V" if voltage is not None else "Voltage: not reported")
-    return " · ".join(parts)
 
 
 class TrueBatteryLevelsConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -205,15 +202,14 @@ class TrueBatteryLevelsConfigFlow(ConfigFlow, domain=DOMAIN):
                 data={CONF_ENTRY_TYPE: ENTRY_TYPE_DEVICE, CONF_DEVICE_ID: self._device_id},
                 options=_clean_device(user_input),
             )
+        det = detect(self.hass, self._device_id)
+        global_mode = get_hub_options(self.hass)[CONF_REPLACEMENT_MODE]
         return self.async_show_form(
             step_id="confirm",
             data_schema=self.add_suggested_values_to_schema(
-                _device_schema(), DEFAULT_DEVICE_OPTIONS
+                _device_schema(det, global_mode), _form_values({})
             ),
-            description_placeholders={
-                "name": self._name or "",
-                "detected": _describe_detection(self.hass, self._device_id),
-            },
+            description_placeholders={"name": self._name or "", "detected": det.summary()},
         )
 
     @staticmethod
@@ -242,13 +238,18 @@ class TrueBatteryLevelsOptionsFlow(OptionsFlow):
     async def async_step_device(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(data=_clean_device(user_input))
-        current = {**DEFAULT_DEVICE_OPTIONS, **self.config_entry.options}
+        tracker = getattr(self.config_entry, "runtime_data", None)
+        stored = (
+            (tracker.data.get("chemistry"), tracker.data.get("chemistry_source"))
+            if tracker is not None and hasattr(tracker, "data")
+            else (None, None)
+        )
+        det = detect(self.hass, self.config_entry.data[CONF_DEVICE_ID], stored)
+        global_mode = get_hub_options(self.hass)[CONF_REPLACEMENT_MODE]
         return self.async_show_form(
             step_id="device",
-            data_schema=self.add_suggested_values_to_schema(_device_schema(), current),
-            description_placeholders={
-                "detected": _describe_detection(
-                    self.hass, self.config_entry.data[CONF_DEVICE_ID]
-                )
-            },
+            data_schema=self.add_suggested_values_to_schema(
+                _device_schema(det, global_mode), _form_values(self.config_entry.options)
+            ),
+            description_placeholders={"detected": det.summary()},
         )

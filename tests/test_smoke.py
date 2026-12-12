@@ -47,7 +47,7 @@ async def test_full_flow(hass, freezer):
 
     result = await hass.config_entries.flow.async_configure(
         flows[0]["flow_id"],
-        {"battery_type": "auto", "battery_quantity": 0, "chemistry": "auto", "replacement_mode": "default"},
+        {"battery_type": "auto", "battery_quantity": "auto", "chemistry": "auto", "replacement_mode": "default"},
     )
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
@@ -94,7 +94,7 @@ async def test_full_flow(hass, freezer):
     print("detected:", result["description_placeholders"])
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"battery_type": "AAA", "battery_quantity": 1, "chemistry": "nimh", "replacement_mode": "ask"},
+        {"battery_type": "AAA", "battery_quantity": "1", "chemistry": "nimh", "replacement_mode": "ask"},
     )
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
@@ -203,7 +203,7 @@ async def test_any_integration_z2m_style(hass, freezer):
 
     flow = hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]
     await hass.config_entries.flow.async_configure(flow["flow_id"],
-        {"battery_type": "CR2450", "battery_quantity": 1, "chemistry": "auto", "replacement_mode": "default"})
+        {"battery_type": "CR2450", "battery_quantity": "1", "chemistry": "auto", "replacement_mode": "default"})
     await hass.async_block_till_done()
     level = hass.states.get("sensor.hall_sensor_true_battery_level")
     print("z2m level:", level.state, level.attributes["method"], level.attributes["cell_voltage"])
@@ -220,3 +220,20 @@ async def test_any_integration_z2m_style(hass, freezer):
     nr = hass.states.get("binary_sensor.hall_sensor_not_responding")
     print("z2m nr:", nr.state, dict(nr.attributes))
     assert nr.state == "off" and nr.attributes["learned_gaps"] >= 3
+
+
+async def test_form_shows_auto_results(hass):
+    """FP300-style device: 3 V lithium inferred from voltage, no type reported."""
+    src_entry = MockConfigEntry(domain="zha"); src_entry.add_to_hass(hass)
+    dev = dr.async_get(hass).async_get_or_create(config_entry_id=src_entry.entry_id, identifiers={("zha", "fp")}, name="Presence")
+    er.async_get(hass).async_get_or_create("sensor", "zha", "fp-battery", device_id=dev.id, original_device_class="battery", suggested_object_id="presence_battery")
+    hass.states.async_set("sensor.presence_battery", "100", {"device_class": "battery", "battery_voltage": 3.05, "battery_quantity": 1})
+    hub = MockConfigEntry(domain=DOMAIN, unique_id="hub", data={"entry_type": "hub"}, options={})
+    hub.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "integration_discovery"},
+                                                       data={"device_id": dev.id, "name": "Presence"})
+    print("\n" + result["description_placeholders"]["detected"])
+    for key, sel in result["data_schema"].schema.items():
+        cfg = sel.config
+        print(f"{key}: {cfg['options'][0]['label']}")
+    assert "True level now" in result["description_placeholders"]["detected"]

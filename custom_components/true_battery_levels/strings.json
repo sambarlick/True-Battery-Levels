@@ -4,14 +4,16 @@
     "step": {
       "pick": {
         "title": "Add a battery device",
-        "data": { "device_id": "Device" }
+        "data": {
+          "device_id": "Device"
+        }
       },
       "confirm": {
         "title": "{name}",
-        "description": "Detected: {detected}\n\nLeave on Auto to use what was detected, or set the battery yourself.",
+        "description": "{detected}\n\nEach Auto choice shows what was detected. Change any you know better.",
         "data": {
           "battery_type": "Battery type",
-          "battery_quantity": "Number of batteries (0 = auto)",
+          "battery_quantity": "Number of batteries",
           "chemistry": "Chemistry",
           "replacement_mode": "Battery replacement detection"
         },
@@ -43,10 +45,10 @@
       },
       "device": {
         "title": "Battery settings",
-        "description": "Detected: {detected}",
+        "description": "{detected}\n\nEach Auto choice shows what was detected.",
         "data": {
           "battery_type": "Battery type",
-          "battery_quantity": "Number of batteries (0 = auto)",
+          "battery_quantity": "Number of batteries",
           "chemistry": "Chemistry",
           "replacement_mode": "Battery replacement detection"
         }
@@ -54,15 +56,6 @@
     }
   },
   "selector": {
-    "battery_type": { "options": { "auto": "Auto-detect" } },
-    "chemistry": {
-      "options": {
-        "auto": "Auto-detect",
-        "alkaline": "Alkaline",
-        "lithium": "Lithium (1.5 V)",
-        "nimh": "NiMH rechargeable"
-      }
-    },
     "replacement_mode": {
       "options": {
         "default": "Use global default",
@@ -74,8 +67,12 @@
   },
   "entity": {
     "sensor": {
-      "true_battery_level": { "name": "True battery level" },
-      "battery_voltage": { "name": "Battery voltage" },
+      "true_battery_level": {
+        "name": "True battery level"
+      },
+      "battery_voltage": {
+        "name": "Battery voltage"
+      },
       "battery_chemistry": {
         "name": "Battery chemistry",
         "state": {
@@ -87,14 +84,22 @@
           "unknown": "Unknown"
         }
       },
-      "battery_last_replaced": { "name": "Battery last replaced" }
+      "battery_last_replaced": {
+        "name": "Battery last replaced"
+      }
     },
     "binary_sensor": {
-      "battery_low": { "name": "Battery low" },
-      "not_responding": { "name": "Not responding" }
+      "battery_low": {
+        "name": "Battery low"
+      },
+      "not_responding": {
+        "name": "Not responding"
+      }
     },
     "button": {
-      "battery_replaced": { "name": "Battery replaced" }
+      "battery_replaced": {
+        "name": "Battery replaced"
+      }
     }
   },
   "issues": {
