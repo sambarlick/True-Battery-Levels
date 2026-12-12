@@ -1,3 +1,5 @@
+<img src="custom_components/true_battery_levels/brand/icon@2x.png" alt="" width="128">
+
 # True Battery Levels
 
 Accurate battery levels for Home Assistant, calculated from battery voltage instead of trusting each device's own percentage.
