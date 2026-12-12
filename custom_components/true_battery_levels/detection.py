@@ -25,27 +25,27 @@ from .source import find_sources, read_percent, read_voltage
 
 CELL_LABELS = {
     CELL_1V5: "1.5 V cell",
-    CELL_3V: "3 V lithium cell",
-    CELL_LI_ION: "Li-ion cell",
+    CELL_3V: "3 V lithium",
+    CELL_LI_ION: "Li-ion",
 }
 CHEMISTRY_LABELS = {
     "alkaline": "Alkaline",
-    "lithium": "Lithium (1.5 V)",
+    "lithium": "Lithium 1.5 V",
     "nimh": "NiMH rechargeable",
-    CHEM_LI_MNO2: "Lithium (3 V)",
+    CHEM_LI_MNO2: "Lithium 3 V",
     CHEM_LI_ION: "Li-ion",
 }
 SOURCE_LABELS = {
-    "device": "reported by device",
-    "inferred": "inferred from voltage",
+    "device": "from device",
+    "inferred": "from voltage",
     "user": "set by you",
-    "estimated": "estimated from voltage",
-    "detected": "detected at last battery swap",
-    "provisional": "provisional, settling after a swap",
-    "cell": "fixed by cell type",
+    "estimated": "estimated",
+    "detected": "detected at swap",
+    "provisional": "settling after swap",
+    "cell": "set by cell type",
     "battery_notes": "from Battery Notes",
-    "library": "from the device library",
-    "local": "from your saved model settings",
+    "library": "from library",
+    "local": "your saved model",
 }
 
 
@@ -75,24 +75,24 @@ class Detection:
         if res and res.battery_type and res.type_source != "user":
             return f"Auto: {res.battery_type} ({SOURCE_LABELS[res.type_source]})"
         if res and res.cell and res.type_source == "inferred":
-            return f"Auto: {CELL_LABELS[res.cell]} (inferred from voltage), exact type unknown"
+            return f"Auto: {CELL_LABELS[res.cell]}, size unknown"
         if res and res.cell:
-            return f"Auto: {CELL_LABELS[res.cell]}, exact type unknown"
-        return "Auto: not detected, please choose"
+            return f"Auto: {CELL_LABELS[res.cell]}, size unknown"
+        return "Auto: unknown, please choose"
 
     @property
     def quantity_label(self) -> str:
         res = self.res
         if res and res.quantity and res.quantity_source != "user":
             return f"Auto: {res.quantity} ({SOURCE_LABELS[res.quantity_source]})"
-        return "Auto: not detected, please choose"
+        return "Auto: unknown, please choose"
 
     @property
     def chemistry_label(self) -> str:
         if self.chemistry:
             return f"Auto: {CHEMISTRY_LABELS[self.chemistry]} ({SOURCE_LABELS[self.chemistry_source]})"
         if self.res and self.res.cell == CELL_1V5:
-            return "Auto: unknown until the next battery swap"
+            return "Auto: unknown until next swap"
         return "Auto: not detected"
 
     def suggest_link(self, battery_type: str | None, quantity: int | None) -> str:

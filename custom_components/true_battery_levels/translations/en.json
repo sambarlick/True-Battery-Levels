@@ -102,9 +102,9 @@
         "name": "Battery chemistry",
         "state": {
           "alkaline": "Alkaline",
-          "lithium": "Lithium (1.5 V)",
+          "lithium": "Lithium 1.5 V",
           "nimh": "NiMH",
-          "lithium_mno2": "Lithium (3 V)",
+          "lithium_mno2": "Lithium 3 V",
           "li_ion": "Li-ion",
           "unknown": "Unknown"
         }
