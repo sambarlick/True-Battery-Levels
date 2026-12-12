@@ -1,23 +1,13 @@
 name: Release
 
+# Creates a release automatically whenever main has a manifest version with no release yet.
+# Title: subject line of the commit that set the version (no version number; HACS shows it).
+# Notes: that commit's body, or notes generated from the commits since the last release.
+
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      bump:
-        description: Version bump ("none" releases the current version)
-        type: choice
-        options: [patch, minor, major, none]
-        default: patch
-      title:
-        description: Release title (no version number)
-        required: true
-      notes:
-        description: Release notes (leave empty to generate them from commits)
-        required: false
-      prerelease:
-        description: Mark as pre-release
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -27,68 +17,45 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MANIFEST: custom_components/true_battery_levels/manifest.json
-      BUMP: ${{ inputs.bump }}
-      TITLE: ${{ inputs.title }}
-      NOTES: ${{ inputs.notes }}
-      PRERELEASE: ${{ inputs.prerelease }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Work out the version
-        id: version
+      - name: Check for a new version
+        id: check
         run: |
-          python3 - <<'PY'
-          import json, os
-          path = os.environ["MANIFEST"]
-          manifest = json.load(open(path))
-          major, minor, patch = map(int, manifest["version"].split("."))
-          bump = os.environ["BUMP"]
-          if bump == "major":
-              major, minor, patch = major + 1, 0, 0
-          elif bump == "minor":
-              minor, patch = minor + 1, 0
-          elif bump == "patch":
-              patch += 1
-          version = f"{major}.{minor}.{patch}"
-          manifest["version"] = version
-          with open(path, "w") as f:
-              json.dump(manifest, f, indent=2)
-              f.write("\n")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"version={version}\n")
-          PY
-
-      - name: Stop if the tag already exists
-        run: |
-          if git rev-parse "v${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
-            echo "::error::Tag v${{ steps.version.outputs.version }} already exists. Choose a bump."
-            exit 1
+          version=$(python3 -c "import json; print(json.load(open('$MANIFEST'))['version'])")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version is already released, nothing to do."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Commit the version bump
-        if: inputs.bump != 'none'
+      - name: Find the commit that set the version
+        if: steps.check.outputs.new == 'true'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "Bump version to ${{ steps.version.outputs.version }}"
-          git push
-
-      - name: Tag
-        run: |
-          git tag "v${{ steps.version.outputs.version }}"
-          git push origin "v${{ steps.version.outputs.version }}"
+          sha=$(git log -1 --format=%H -- "$MANIFEST")
+          git log -1 --format=%s "$sha" > title.txt
+          git log -1 --format=%b "$sha" > notes.txt
 
       - name: Package
+        if: steps.check.outputs.new == 'true'
         run: |
           cd custom_components/true_battery_levels
           zip -r "$GITHUB_WORKSPACE/true_battery_levels.zip" . -x "__pycache__/*"
 
       - name: Create the release
+        if: steps.check.outputs.new == 'true'
         run: |
-          args=(--title "$TITLE")
-          if [ -n "$NOTES" ]; then args+=(--notes "$NOTES"); else args+=(--generate-notes); fi
-          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
-          gh release create "v${{ steps.version.outputs.version }}" true_battery_levels.zip "${args[@]}"
+          tag="v${{ steps.check.outputs.version }}"
+          args=(--title "$(cat title.txt)" --target "$GITHUB_SHA")
+          if [ -s notes.txt ] && grep -q '[^[:space:]]' notes.txt; then
+            args+=(--notes-file notes.txt)
+          else
+            args+=(--generate-notes)
+          fi
+          gh release create "$tag" true_battery_levels.zip "${args[@]}"

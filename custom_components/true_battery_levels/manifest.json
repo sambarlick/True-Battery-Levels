@@ -1,13 +1,20 @@
 {
   "domain": "true_battery_levels",
   "name": "True Battery Levels",
-  "codeowners": ["@sambarlick"],
+  "codeowners": [
+    "@sambarlick"
+  ],
   "config_flow": true,
-  "dependencies": ["repairs"],
+  "dependencies": [
+    "repairs"
+  ],
   "documentation": "https://github.com/sambarlick/True-Battery-Levels",
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/sambarlick/True-Battery-Levels/issues",
+  "loggers": [
+    "custom_components.true_battery_levels"
+  ],
   "requirements": [],
   "version": "0.1.0"
 }
