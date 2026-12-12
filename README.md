@@ -10,7 +10,7 @@ Most battery devices convert voltage to a percentage with a straight line, but r
 
 - **True battery level** from voltage, using curves for alkaline, lithium (1.5 V), NiMH, 3 V lithium coin/CR123A and Li-ion cells
 - **Chemistry detection** from a fresh cell's voltage after each battery swap, with a manual override
-- **Battery type and count** from the device (Matter, ZHA quirks), voltage inference, or your own setting
+- **Battery type and count** looked up automatically from the device itself or the bundled device library, with your own setting taking priority
 - **Battery replacement detection**: Auto, Ask (raises a repair to confirm) or Off, set globally and per device
 - **Not responding** detection that learns each device's normal check-in interval
 - **Discovery**: battery devices from any integration appear under *Discovered* on Settings → Devices & services
@@ -59,6 +59,18 @@ To add a device manually, add the integration again and pick it from the list.
 - **Unknown history:** a cell resting at 1.45 V or above can be estimated. Below that, used alkaline and NiMH overlap, so the chemistry stays unknown until the next swap or until you set it.
 - Coin cells and CR123A are always treated as 3 V lithium.
 
+## How the battery type is found
+
+In order of priority:
+
+1. Your own setting on the device
+2. The device itself (Matter devices, and ZHA devices with a quirk that reports it)
+3. Battery Notes' battery type entities, if you happen to have it installed (optional, never required)
+4. The bundled device library, matched on manufacturer and model
+5. Voltage, which tells the cell class (1.5 V or 3 V lithium) but not the exact size
+
+If the count doesn't fit the voltage (two cells wired in parallel, for example), the series count is worked out from the voltage for the level calculation.
+
 ## Limitations
 
 - The curves are approximate resting voltages. Brand, temperature and load all shift them.
@@ -69,5 +81,4 @@ To add a device manually, add the integration again and pick it from the list.
 
 - Learned cutoff voltage per device
 - Trend-based "time remaining" in plain words (days, weeks, months)
-- Bundled battery library by manufacturer and model
-- Import from Battery Notes
+- Grow the device library

@@ -30,6 +30,7 @@ class DeviceSources:
     quantity_entity: str | None = None
     type_entity: str | None = None
     last_seen_entity: str | None = None
+    notes_type_entity: str | None = None  # Battery Notes' battery type sensor
     seen_entities: list[str] = field(default_factory=list)
 
 
@@ -61,6 +62,14 @@ def find_sources(
     src.seen_entities.append(battery.entity_id)
 
     for e in entries:
+        if (
+            e.platform == "battery_notes"
+            and e.domain == Platform.SENSOR
+            and "battery_type" in f"{e.translation_key or ''} {e.entity_id}".lower()
+            and src.notes_type_entity is None
+        ):
+            src.notes_type_entity = e.entity_id
+            continue
         if e.entity_id == battery.entity_id or e.platform != battery.platform:
             continue
         src.seen_entities.append(e.entity_id)

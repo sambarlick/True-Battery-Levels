@@ -18,7 +18,8 @@ from .chemistry import (
     estimate_in_use,
     resolve_battery,
 )
-from .source import find_sources, read_percent, read_reported, read_voltage
+from .library import async_load_library, type_sources
+from .source import find_sources, read_percent, read_voltage
 
 CELL_LABELS = {
     CELL_1V5: "1.5 V cell",
@@ -40,6 +41,8 @@ SOURCE_LABELS = {
     "detected": "detected at last battery swap",
     "provisional": "provisional, settling after a swap",
     "cell": "fixed by cell type",
+    "battery_notes": "from Battery Notes",
+    "library": "from the device library",
 }
 
 
@@ -62,6 +65,8 @@ class Detection:
         res = self.res
         if res and res.battery_type and res.type_source != "user":
             return f"Auto: {res.battery_type} ({SOURCE_LABELS[res.type_source]})"
+        if res and res.cell and res.type_source == "inferred":
+            return f"Auto: {CELL_LABELS[res.cell]} (inferred from voltage), exact type unknown"
         if res and res.cell:
             return f"Auto: {CELL_LABELS[res.cell]}, exact type unknown"
         return "Auto: not detected, please choose"
@@ -91,7 +96,12 @@ class Detection:
         res = self.res
         if res and res.battery_type:
             qty = f"{res.quantity} × " if res.quantity else ""
-            lines.append(f"- **Battery:** {qty}{res.battery_type}")
+            note = f" ({SOURCE_LABELS[res.type_source]})"
+            if not res.supported:
+                note += ". Not modelled, so the device's own percentage is used"
+            elif res.series and res.quantity and res.series != res.quantity:
+                note += f". Wired in parallel, so read as {res.series} cell" + ("s" if res.series > 1 else "")
+            lines.append(f"- **Battery:** {qty}{res.battery_type}{note}")
         elif res and res.cell:
             qty = f"{res.quantity} × " if res.quantity else ""
             lines.append(f"- **Battery:** {qty}{CELL_LABELS[res.cell]} (exact type unknown)")
@@ -111,6 +121,16 @@ class Detection:
         return "\n".join(lines)
 
 
+async def async_detect(
+    hass: HomeAssistant,
+    device_id: str,
+    stored_chemistry: tuple[str | None, str | None] = (None, None),
+) -> Detection:
+    """Load the library if needed, then run auto-detection."""
+    await async_load_library(hass)
+    return detect(hass, device_id, stored_chemistry)
+
+
 def detect(
     hass: HomeAssistant,
     device_id: str,
@@ -127,11 +147,10 @@ def detect(
         det.integration = src.platform
     det.voltage = read_voltage(hass, src)
     det.percent = read_percent(hass, src)
-    reported_type, reported_qty = read_reported(hass, src)
-    det.res = resolve_battery(det.voltage, reported_type, reported_qty, None, None)
+    det.res = resolve_battery(det.voltage, type_sources(hass, src))
 
     cell = det.res.cell
-    cell_voltage = det.voltage / det.res.quantity if det.voltage and det.res.quantity else None
+    cell_voltage = det.voltage / det.res.series if det.voltage and det.res.series else None
     if cell == CELL_3V:
         det.chemistry, det.chemistry_source = CHEM_LI_MNO2, "cell"
     elif cell == CELL_LI_ION:

@@ -8,12 +8,14 @@ from homeassistant.core import HomeAssistant
 
 from .const import CONF_ENTRY_TYPE, ENTRY_TYPE_HUB
 from .hub import Hub
+from .library import async_load_library
 from .tracker import DeviceTracker
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    await async_load_library(hass)
     if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_HUB:
         hub = Hub(hass, entry)
         await hub.async_start()

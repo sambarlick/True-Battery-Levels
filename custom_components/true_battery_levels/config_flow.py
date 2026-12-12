@@ -26,7 +26,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .chemistry import BATTERY_TYPES, USER_CHEMISTRIES
-from .detection import CHEMISTRY_LABELS, Detection, detect
+from .detection import CHEMISTRY_LABELS, Detection, async_detect
 from .const import (
     AUTO,
     CONF_AUTO_ADD,
@@ -226,7 +226,7 @@ class TrueBatteryLevelsConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             return self._create_device_entry(_clean_device(user_input))
-        det = detect(self.hass, self._device_id)
+        det = await async_detect(self.hass, self._device_id)
         global_mode = get_hub_options(self.hass)[CONF_REPLACEMENT_MODE]
         return self.async_show_form(
             step_id="confirm",
@@ -301,7 +301,7 @@ class TrueBatteryLevelsOptionsFlow(OptionsFlow):
             if tracker is not None and hasattr(tracker, "data")
             else (None, None)
         )
-        det = detect(self.hass, self.config_entry.data[CONF_DEVICE_ID], stored)
+        det = await async_detect(self.hass, self.config_entry.data[CONF_DEVICE_ID], stored)
         global_mode = get_hub_options(self.hass)[CONF_REPLACEMENT_MODE]
         return self.async_show_form(
             step_id="device",

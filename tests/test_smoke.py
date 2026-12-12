@@ -287,3 +287,46 @@ async def test_bulk_add_and_auto_add(hass):
     titles = sorted(e.title for e in hass.config_entries.async_entries(DOMAIN) if e.data.get("entry_type") == "device")
     print("after auto-add:", titles)
     assert "New Sensor" in titles
+
+
+async def test_library_and_battery_notes(hass):
+    from custom_components.true_battery_levels.detection import async_detect
+    from custom_components.true_battery_levels.library import DATA_LIBRARY, Library
+    hass.data[DATA_LIBRARY] = Library([
+        {"manufacturer": "Signify Netherlands B.V.", "model": "Hue motion sensor (SML001)", "battery_type": "AAA", "battery_quantity": 2},
+        {"manufacturer": "Aqara", "model": "Presence Multi-Sensor FP300", "battery_type": "CR2450", "battery_quantity": 2},
+    ])
+    src_entry = MockConfigEntry(domain="zha"); src_entry.add_to_hass(hass)
+    reg, dreg = er.async_get(hass), dr.async_get(hass)
+
+    def add(ident, name, manufacturer, model, volts):
+        dev = dreg.async_get_or_create(config_entry_id=src_entry.entry_id, identifiers={("zha", ident)},
+                                       name=name, manufacturer=manufacturer, model=model)
+        reg.async_get_or_create("sensor", "zha", f"{ident}-battery", device_id=dev.id,
+                                original_device_class="battery", suggested_object_id=f"{ident}_battery")
+        hass.states.async_set(f"sensor.{ident}_battery", "100", {"device_class": "battery", "battery_voltage": volts})
+        return dev
+
+    hue = add("hue", "Kitchen Motion", "Signify Netherlands B.V.", "Hue motion sensor (SML001)", 2.5)
+    fp = add("fp", "Presence", "Aqara", "Presence Multi-Sensor FP300", 3.05)
+    unknown = add("unk", "Mystery", "Nobody", "Thing", 2.9)
+
+    det = await async_detect(hass, hue.id)
+    print("\nHUE:", det.type_label, "|", det.quantity_label, "|", det.chemistry_label); print(det.summary())
+    assert det.res.battery_type == "AAA" and det.res.quantity == 2 and det.res.type_source == "library"
+
+    det = await async_detect(hass, fp.id)
+    print("\nFP300:", det.type_label, "|", det.quantity_label); print(det.summary())
+    assert det.res.battery_type == "CR2450" and det.res.quantity == 2 and det.res.series == 1
+    assert det.level is not None and 80 < det.level < 100
+
+    det = await async_detect(hass, unknown.id)
+    print("\nUNKNOWN:", det.type_label); assert det.res.battery_type is None
+
+    # Battery Notes entity wins over the library
+    notes_entry = MockConfigEntry(domain="battery_notes"); notes_entry.add_to_hass(hass)
+    reg.async_get_or_create("sensor", "battery_notes", "unk-type", device_id=unknown.id, suggested_object_id="mystery_battery_type")
+    hass.states.async_set("sensor.mystery_battery_type", "2× AAA", {})
+    det = await async_detect(hass, unknown.id)
+    print("NOTES:", det.type_label, "|", det.quantity_label)
+    assert det.res.battery_type == "AAA" and det.res.quantity == 2 and det.res.type_source == "battery_notes"

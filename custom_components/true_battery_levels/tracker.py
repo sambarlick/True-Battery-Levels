@@ -65,12 +65,12 @@ from .const import (
     STORAGE_VERSION,
 )
 from .hub import get_hub_options
+from .library import type_sources
 from .source import (
     DeviceSources,
     find_sources,
     read_last_seen,
     read_percent,
-    read_reported,
     read_voltage,
 )
 
@@ -319,11 +319,10 @@ class DeviceTracker:
     def _resolve(self, voltage: float | None) -> Resolution:
         if self.source is None:
             return Resolution()
-        reported_type, reported_qty = read_reported(self.hass, self.source)
         opts = self.options
         user_type = opts[CONF_BATTERY_TYPE] if opts[CONF_BATTERY_TYPE] != AUTO else None
         user_qty = int(opts[CONF_BATTERY_QUANTITY] or 0) or None
-        return resolve_battery(voltage, reported_type, reported_qty, user_type, user_qty)
+        return resolve_battery(voltage, type_sources(self.hass, self.source), user_type, user_qty)
 
     @callback
     def _process_reading(self) -> None:
@@ -335,8 +334,8 @@ class DeviceTracker:
         replaced = False
         cell_voltage = None
 
-        if voltage is not None and res.cell and res.quantity:
-            cell_voltage = voltage / res.quantity
+        if voltage is not None and res.cell and res.series:
+            cell_voltage = voltage / res.series
             recent = self.data["recent"]
             if recent and cell_voltage >= max(recent) + VOLTAGE_JUMP[res.cell]:
                 replaced = True
@@ -406,9 +405,9 @@ class DeviceTracker:
         if res.cell != CELL_1V5:
             self.data["pending_since"] = None
             return
-        if voltage is None or not res.quantity:
+        if voltage is None or not res.series:
             return
-        chemistry = detect_fresh(voltage / res.quantity)
+        chemistry = detect_fresh(voltage / res.series)
         if chemistry:
             self.data["chemistry"] = chemistry
             self.data["chemistry_source"] = "detected"
@@ -450,7 +449,7 @@ class DeviceTracker:
         voltage = read_voltage(self.hass, self.source)
         percent = read_percent(self.hass, self.source)
         res = self._resolve(voltage)
-        cell_voltage = voltage / res.quantity if voltage is not None and res.quantity else None
+        cell_voltage = voltage / res.series if voltage is not None and res.series else None
         chemistry, chem_source = self._chemistry(res.cell, cell_voltage)
 
         level: float | None = None

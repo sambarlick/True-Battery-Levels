@@ -50,8 +50,19 @@ BATTERY_TYPES: dict[str, str] = {
     "CR2477": CELL_3V,
     "CR123A": CELL_3V,
     "CR2": CELL_3V,
+    "CR14250": CELL_3V,
+    "CR17450": CELL_3V,
+    "LR44": CELL_1V5,
     "Li-ion": CELL_LI_ION,
+    "18650": CELL_LI_ION,
 }
+
+# Other names for the same cells
+TYPE_ALIASES = {"CR123": "CR123A", "LR03": "AAA", "LR6": "AA", "LR14": "C", "LR20": "D", "LR1": "N"}
+
+# Plausible resting volts per cell, and nominal volts, by cell class
+PLAUSIBLE = {CELL_1V5: (0.9, 1.9), CELL_3V: (2.0, 3.4), CELL_LI_ION: (3.0, 4.3)}
+NOMINAL = {CELL_1V5: 1.35, CELL_3V: 3.0, CELL_LI_ION: 3.7}
 
 # (volts per cell, percent), highest first
 CURVES: dict[str, list[tuple[float, float]]] = {
@@ -143,18 +154,27 @@ def parse_battery_type(text: str | None) -> str | None:
             continue
         if re.search(rf"(?<![A-Z0-9]){re.escape(key.upper())}(?![A-Z0-9])", upper):
             return key
+    for alias, key in TYPE_ALIASES.items():
+        if re.search(rf"(?<![A-Z0-9]){alias}(?![A-Z0-9])", upper):
+            return key
     return None
 
 
 @dataclass
 class Resolution:
-    """Resolved battery type, quantity and cell class, with where each came from."""
+    """Resolved battery type, count and cell class, with where each came from."""
 
     battery_type: str | None = None
     type_source: str | None = None
     quantity: int | None = None
     quantity_source: str | None = None
     cell: str | None = None
+    series: int | None = None  # cells in series, used for per-cell voltage
+
+    @property
+    def supported(self) -> bool:
+        """False for a known type we can't model (rechargeable pack, 9 V, 3.6 V lithium…)."""
+        return not (self.battery_type and self.cell is None)
 
 
 def _infer_cell(voltage: float, quantity: int | None) -> tuple[str | None, int | None]:
@@ -173,36 +193,46 @@ def _infer_cell(voltage: float, quantity: int | None) -> tuple[str | None, int |
 
 def resolve_battery(
     voltage: float | None,
-    reported_type: str | None,
-    reported_quantity: int | None,
-    user_type: str | None,
-    user_quantity: int | None,
+    sources: list[tuple[str | None, int | None, str]],
+    user_type: str | None = None,
+    user_quantity: int | None = None,
 ) -> Resolution:
-    """Resolve type and count: user, then device, then voltage inference."""
-    res = Resolution()
-    if user_type:
-        res.battery_type, res.type_source = user_type, "user"
-    elif reported_type:
-        res.battery_type, res.type_source = reported_type, "device"
+    """Resolve type and count from the most trusted source, then voltage inference.
 
-    if user_quantity:
-        res.quantity, res.quantity_source = user_quantity, "user"
-    elif reported_quantity:
-        res.quantity, res.quantity_source = reported_quantity, "device"
+    sources: (type, quantity, source name), most trusted first.
+    """
+    res = Resolution()
+    for btype, qty, name in [(user_type, user_quantity, "user"), *sources]:
+        if btype and res.battery_type is None:
+            res.battery_type, res.type_source = btype, name
+        if qty and res.quantity is None:
+            res.quantity, res.quantity_source = qty, name
 
     res.cell = BATTERY_TYPES.get(res.battery_type) if res.battery_type else None
+    if not res.supported:
+        return res
 
-    if res.cell is None and voltage is not None:
-        cell, qty = _infer_cell(voltage, res.quantity)
-        if cell:
-            res.cell = cell
-            res.type_source = res.type_source or "inferred"
-        if res.quantity is None and qty:
-            res.quantity, res.quantity_source = qty, "inferred"
-    elif res.cell and res.quantity is None:
-        if res.cell == CELL_1V5 and voltage:
-            res.quantity = max(1, round(voltage / 1.35))
-        else:
-            res.quantity = 1
+    if res.cell is None:
+        if voltage is not None:
+            cell, qty = _infer_cell(voltage, res.quantity)
+            if cell:
+                res.cell = cell
+                res.type_source = "inferred"
+            if res.quantity is None and qty:
+                res.quantity, res.quantity_source = qty, "inferred"
+        res.series = res.quantity
+        return res
+
+    if res.quantity is None:
+        res.quantity = max(1, round(voltage / NOMINAL[res.cell])) if voltage else 1
         res.quantity_source = "inferred"
+    res.series = res.quantity
+
+    # Cells wired in parallel: the count doesn't fit the voltage, so work out the series count
+    if voltage and res.quantity:
+        low, high = PLAUSIBLE[res.cell]
+        if not low <= voltage / res.quantity <= high:
+            series = max(1, round(voltage / NOMINAL[res.cell]))
+            if low <= voltage / series <= high:
+                res.series = series
     return res
