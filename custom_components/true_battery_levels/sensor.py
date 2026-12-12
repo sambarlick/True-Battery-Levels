@@ -17,6 +17,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .chemistry import ALL_CHEMISTRIES, CHEM_UNKNOWN
+from .detection import CELL_LABELS, SOURCE_LABELS
 from .entity import TrueBatteryEntity
 
 
@@ -30,6 +31,8 @@ async def async_setup_entry(
             VoltageSensor(tracker, "battery_voltage"),
             ChemistrySensor(tracker, "battery_chemistry"),
             LastReplacedSensor(tracker, "battery_last_replaced"),
+            TypeSensor(tracker, "battery_type"),
+            QuantitySensor(tracker, "battery_quantity"),
         ]
     )
 
@@ -98,3 +101,46 @@ class LastReplacedSensor(TrueBatteryEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {"source": self.tracker.data.get("replacement_source")}
+
+
+class TypeSensor(TrueBatteryEntity, SensorEntity):
+    """Battery type, e.g. AAA or CR2450. Shows the cell class when the size is unknown."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def native_value(self) -> str | None:
+        res = self.tracker.resolution
+        if res.battery_type:
+            return res.battery_type
+        if res.cell:
+            return CELL_LABELS[res.cell]
+        return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        res = self.tracker.resolution
+        return {
+            "source": SOURCE_LABELS.get(res.type_source) if res.type_source else None,
+            "size_known": res.battery_type is not None,
+        }
+
+
+class QuantitySensor(TrueBatteryEntity, SensorEntity):
+    """Number of batteries."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def native_value(self) -> int | None:
+        return self.tracker.resolution.quantity
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        res = self.tracker.resolution
+        attrs: dict[str, Any] = {
+            "source": SOURCE_LABELS.get(res.quantity_source) if res.quantity_source else None,
+        }
+        if res.series and res.quantity and res.series != res.quantity:
+            attrs["in_series"] = res.series
+        return attrs

@@ -120,6 +120,12 @@
       },
       "battery_last_replaced": {
         "name": "Last replaced"
+      },
+      "battery_type": {
+        "name": "Type"
+      },
+      "battery_quantity": {
+        "name": "Quantity"
       }
     },
     "binary_sensor": {

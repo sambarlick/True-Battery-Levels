@@ -451,6 +451,10 @@ async def test_battery_is_its_own_device_linked_to_parent(hass):
     entity_ids = sorted(e.entity_id for e in er.async_entries_for_device(er.async_get(hass), battery.id))
     print("entities:", entity_ids)
     assert "sensor.lounge_dimmer_battery_true_level" in entity_ids
+    t = hass.states.get("sensor.lounge_dimmer_battery_type")
+    q = hass.states.get("sensor.lounge_dimmer_battery_quantity")
+    print("type:", t.state, dict(t.attributes), "| quantity:", q.state, dict(q.attributes))
+    assert t.state == "AAA" and q.state == "1"
     # Our entry is not attached to the parent device
     entry = next(e for e in hass.config_entries.async_entries(DOMAIN) if e.unique_id == parent.id)
     assert entry.entry_id not in dreg.async_get(parent.id).config_entries

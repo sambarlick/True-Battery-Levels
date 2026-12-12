@@ -54,6 +54,8 @@ Each tracked battery gets its own device, named after the device it powers (for 
 | True level | Level from voltage and chemistry |
 | Voltage | Total battery voltage (diagnostic) |
 | Chemistry | Detected or set chemistry (diagnostic) |
+| Type | Battery type, e.g. AAA or CR2450, or the cell class if the size is unknown (diagnostic) |
+| Quantity | Number of batteries (diagnostic) |
 | Last replaced | Timestamp (diagnostic) |
 | Low | On at or below the low threshold |
 | Not responding | On when the device has been quiet for longer than usual |
