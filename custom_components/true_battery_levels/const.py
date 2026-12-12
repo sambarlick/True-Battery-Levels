@@ -1,0 +1,72 @@
+"""Constants for True Battery Levels."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+DOMAIN = "true_battery_levels"
+STORAGE_VERSION = 1
+
+# Config entry types
+CONF_ENTRY_TYPE = "entry_type"
+ENTRY_TYPE_HUB = "hub"
+ENTRY_TYPE_DEVICE = "device"
+HUB_UNIQUE_ID = "hub"
+
+CONF_DEVICE_ID = "device_id"
+CONF_NAME = "name"
+
+# Device options
+CONF_BATTERY_TYPE = "battery_type"
+CONF_BATTERY_QUANTITY = "battery_quantity"
+CONF_CHEMISTRY = "chemistry"
+CONF_REPLACEMENT_MODE = "replacement_mode"
+
+# Hub options
+CONF_PLATFORMS = "platforms"
+CONF_LOW_THRESHOLD = "low_threshold"
+CONF_SILENCE_FACTOR = "silence_factor"
+
+AUTO = "auto"
+
+MODE_DEFAULT = "default"
+MODE_AUTO = "auto"
+MODE_ASK = "ask"
+MODE_OFF = "off"
+REPLACEMENT_MODES = [MODE_AUTO, MODE_ASK, MODE_OFF]
+
+DEFAULT_PLATFORMS = ["zha", "matter", "zwave_js"]
+PLATFORM_CHOICES = ["zha", "matter", "zwave_js", "deconz", "mqtt", "esphome", "homekit_controller"]
+
+DEFAULT_HUB_OPTIONS = {
+    CONF_PLATFORMS: DEFAULT_PLATFORMS,
+    CONF_LOW_THRESHOLD: 15,
+    CONF_SILENCE_FACTOR: 1.5,
+    CONF_REPLACEMENT_MODE: MODE_AUTO,
+}
+
+DEFAULT_DEVICE_OPTIONS = {
+    CONF_BATTERY_TYPE: AUTO,
+    CONF_BATTERY_QUANTITY: 0,
+    CONF_CHEMISTRY: AUTO,
+    CONF_REPLACEMENT_MODE: MODE_DEFAULT,
+}
+
+# Never treat these integrations' entities as a battery source
+EXCLUDED_PLATFORMS = {DOMAIN, "battery_notes"}
+
+# Timing
+POLL_INTERVAL = timedelta(minutes=5)
+STARTUP_GRACE = timedelta(minutes=2)
+CHEMISTRY_SETTLE = timedelta(hours=6)
+GAP_WINDOW = timedelta(days=14)
+MAX_GAPS = 300
+MIN_GAPS = 3
+MIN_GAP_SECONDS = 60
+MIN_SILENT = timedelta(hours=2)
+DEFAULT_SILENT = timedelta(hours=24)
+RECENT_READINGS = 5
+SCAN_DEBOUNCE = 15  # seconds
+
+# Bus events that prove a device is alive (they carry device_id)
+SEEN_EVENTS = ("zha_event", "zwave_js_value_notification", "zwave_js_notification")

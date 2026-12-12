@@ -1,0 +1,174 @@
+from datetime import timedelta
+
+from homeassistant.config_entries import SOURCE_USER
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+
+DOMAIN = "true_battery_levels"
+
+
+async def _make_device(hass):
+    src_entry = MockConfigEntry(domain="zha")
+    src_entry.add_to_hass(hass)
+    dev = dr.async_get(hass).async_get_or_create(
+        config_entry_id=src_entry.entry_id,
+        identifiers={("zha", "00:11")},
+        name="Lounge Dimmer",
+    )
+    er.async_get(hass).async_get_or_create(
+        "sensor", "zha", "00:11-battery", device_id=dev.id,
+        original_device_class="battery", suggested_object_id="lounge_dimmer_battery",
+    )
+    hass.states.async_set(
+        "sensor.lounge_dimmer_battery", "49",
+        {"device_class": "battery", "battery_voltage": 1.2, "battery_size": "AAA", "battery_quantity": 1},
+    )
+    return dev
+
+
+async def test_full_flow(hass, freezer):
+    dev = await _make_device(hass)
+
+    # Main entry
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=1))
+    await hass.async_block_till_done()
+
+    # Discovered
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert len(flows) == 1, flows
+    assert flows[0]["context"]["title_placeholders"]["name"] == "Lounge Dimmer"
+
+    result = await hass.config_entries.flow.async_configure(
+        flows[0]["flow_id"],
+        {"battery_type": "auto", "battery_quantity": 0, "chemistry": "auto", "replacement_mode": "default"},
+    )
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    level = hass.states.get("sensor.lounge_dimmer_true_battery_level")
+    print("level:", level.state, dict(level.attributes))
+    # 1.2 V single AAA: ambiguous chemistry -> falls back to device %
+    assert level.attributes["method"] == "device"
+    assert float(level.state) == 49
+
+    # Battery swap: fresh alkaline
+    hass.states.async_set(
+        "sensor.lounge_dimmer_battery", "100",
+        {"device_class": "battery", "battery_voltage": 1.6, "battery_size": "AAA", "battery_quantity": 1},
+    )
+    await hass.async_block_till_done()
+    # Second reading needed? first reading established 'recent' only if it was processed
+    replaced = hass.states.get("sensor.lounge_dimmer_battery_last_replaced")
+    level = hass.states.get("sensor.lounge_dimmer_true_battery_level")
+    print("replaced:", replaced.state, "level:", level.state, dict(level.attributes))
+    assert replaced.state not in ("unknown", "unavailable")
+    assert level.attributes["chemistry_source"] == "provisional"
+    assert level.attributes["method"] == "voltage"
+
+    # After settle period, chemistry is detected
+    freezer.tick(timedelta(hours=7))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    chem = hass.states.get("sensor.lounge_dimmer_battery_chemistry")
+    print("chem:", chem.state, dict(chem.attributes))
+    assert chem.state == "alkaline"
+    assert chem.attributes["source"] == "detected"
+
+    # Button
+    await hass.services.async_call("button", "press", {"entity_id": "button.lounge_dimmer_battery_replaced"}, blocking=True)
+    nr = hass.states.get("binary_sensor.lounge_dimmer_not_responding")
+    low = hass.states.get("binary_sensor.lounge_dimmer_battery_low")
+    print("not_responding:", nr.state, dict(nr.attributes), "low:", low.state)
+
+    # Options flow for device
+    entry = next(e for e in hass.config_entries.async_entries(DOMAIN) if e.data.get("entry_type") == "device")
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["step_id"] == "device"
+    print("detected:", result["description_placeholders"])
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"battery_type": "AAA", "battery_quantity": 1, "chemistry": "nimh", "replacement_mode": "ask"},
+    )
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    chem = hass.states.get("sensor.lounge_dimmer_battery_chemistry")
+    assert chem.state == "nimh"
+
+
+async def test_ask_mode_and_silence(hass, freezer):
+    from homeassistant.helpers import issue_registry as ir
+    dev = await _make_device(hass)
+    hub = MockConfigEntry(domain=DOMAIN, unique_id="hub", data={"entry_type": "hub"},
+                          options={"platforms": ["zha"], "low_threshold": 15, "silence_factor": 1.5, "replacement_mode": "ask"})
+    hub.add_to_hass(hass)
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=dev.id, data={"entry_type": "device", "device_id": dev.id},
+                            options={"battery_type": "auto", "battery_quantity": 0, "chemistry": "alkaline", "replacement_mode": "default"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(hub.entry_id)
+    await hass.async_block_till_done()
+
+    hass.states.async_set("sensor.lounge_dimmer_battery", "49",
+        {"device_class": "battery", "battery_voltage": 1.25, "battery_size": "AAA", "battery_quantity": 1})
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.lounge_dimmer_battery", "100",
+        {"device_class": "battery", "battery_voltage": 1.6, "battery_size": "AAA", "battery_quantity": 1})
+    await hass.async_block_till_done()
+    issues = [i for (d, i) in ir.async_get(hass).issues if d == DOMAIN]
+    print("issues:", issues)
+    assert any(i.startswith("replaced_") for i in issues)
+
+    # Silence: never seen -> default 24 h
+    freezer.tick(timedelta(hours=25))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    nr = hass.states.get("binary_sensor.lounge_dimmer_not_responding")
+    print("nr:", nr.state)
+    assert nr.state == "on"
+    issues = [i for (d, i) in ir.async_get(hass).issues if d == DOMAIN]
+    assert f"silent_{dev.id}" in issues
+
+
+async def test_learns_checkin_interval(hass, freezer):
+    dev = await _make_device(hass)
+    hub = MockConfigEntry(domain=DOMAIN, unique_id="hub", data={"entry_type": "hub"},
+                          options={"platforms": ["zha"], "low_threshold": 15, "silence_factor": 1.5, "replacement_mode": "auto"})
+    hub.add_to_hass(hass)
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=dev.id, data={"entry_type": "device", "device_id": dev.id},
+                            options={"battery_type": "auto", "battery_quantity": 0, "chemistry": "auto", "replacement_mode": "default"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(hub.entry_id)
+    await hass.async_block_till_done()
+    attrs = {"device_class": "battery", "battery_voltage": 1.2, "battery_size": "AAA", "battery_quantity": 1}
+
+    # Device checks in hourly (same value: only last_reported changes)
+    for _ in range(6):
+        freezer.tick(timedelta(hours=1))
+        hass.states.async_set("sensor.lounge_dimmer_battery", "49", attrs)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    nr = hass.states.get("binary_sensor.lounge_dimmer_not_responding")
+    print("learned:", dict(nr.attributes))
+    assert nr.attributes["learned_gaps"] >= 3
+    assert nr.attributes["threshold_hours"] == 2.0  # max(2 h floor, 1 h x 1.5)
+    assert nr.state == "off"
+
+    # Goes quiet for 3 h -> flagged
+    freezer.tick(timedelta(hours=3))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.lounge_dimmer_not_responding").state == "on"
+
+    # Reports again -> cleared
+    freezer.tick(timedelta(minutes=1))
+    hass.states.async_set("sensor.lounge_dimmer_battery", "49", attrs)
+    freezer.tick(timedelta(minutes=5))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.lounge_dimmer_not_responding").state == "off"
