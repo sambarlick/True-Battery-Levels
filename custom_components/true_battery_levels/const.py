@@ -26,6 +26,8 @@ CONF_REPLACEMENT_MODE = "replacement_mode"
 CONF_EXCLUDED_INTEGRATIONS = "excluded_integrations"
 CONF_LOW_THRESHOLD = "low_threshold"
 CONF_SILENCE_FACTOR = "silence_factor"
+CONF_AUTO_ADD = "auto_add"
+CONF_DEVICES = "devices"
 
 AUTO = "auto"
 
@@ -44,6 +46,7 @@ DEFAULT_HUB_OPTIONS = {
     CONF_LOW_THRESHOLD: 15,
     CONF_SILENCE_FACTOR: 1.5,
     CONF_REPLACEMENT_MODE: MODE_AUTO,
+    CONF_AUTO_ADD: False,
 }
 
 DEFAULT_DEVICE_OPTIONS = {

@@ -36,11 +36,13 @@
           "excluded_integrations": "Integrations to leave out of discovery",
           "low_threshold": "Battery low threshold",
           "silence_factor": "Not-responding factor",
-          "replacement_mode": "Default replacement detection"
+          "replacement_mode": "Default replacement detection",
+          "auto_add": "Add new battery devices automatically"
         },
         "data_description": {
           "excluded_integrations": "Every device with a battery sensor is offered under Discovered, except from these. Phones and tablets (mobile_app) are left out by default.",
-          "silence_factor": "A device is flagged once it has been quiet for this many times its longest normal gap."
+          "silence_factor": "A device is flagged once it has been quiet for this many times its longest normal gap.",
+          "auto_add": "Skip the confirmation form and add new battery devices on Auto settings as they're found."
         }
       },
       "device": {
@@ -52,7 +54,24 @@
           "chemistry": "Chemistry",
           "replacement_mode": "Battery replacement detection"
         }
+      },
+      "init": {
+        "title": "True Battery Levels",
+        "menu_options": {
+          "bulk_add": "Add devices",
+          "hub": "Settings"
+        }
+      },
+      "bulk_add": {
+        "title": "Add battery devices",
+        "description": "{count} battery devices found. All are ticked: untick any you don't want, then submit. They're added on Auto settings, which you can change per device afterwards.",
+        "data": {
+          "devices": "Devices"
+        }
       }
+    },
+    "abort": {
+      "no_devices": "No new battery devices found."
     }
   },
   "selector": {

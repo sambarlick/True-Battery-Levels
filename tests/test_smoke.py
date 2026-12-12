@@ -237,3 +237,53 @@ async def test_form_shows_auto_results(hass):
         cfg = sel.config
         print(f"{key}: {cfg['options'][0]['label']}")
     assert "True level now" in result["description_placeholders"]["detected"]
+
+
+async def test_bulk_add_and_auto_add(hass):
+    src_entry = MockConfigEntry(domain="zha"); src_entry.add_to_hass(hass)
+    reg, dreg = er.async_get(hass), dr.async_get(hass)
+    ids = []
+    for i, name in enumerate(["Kitchen Door", "Bedroom Door", "Garage Door"]):
+        dev = dreg.async_get_or_create(config_entry_id=src_entry.entry_id, identifiers={("zha", f"d{i}")}, name=name)
+        reg.async_get_or_create("sensor", "zha", f"d{i}-battery", device_id=dev.id, original_device_class="battery", suggested_object_id=f"door{i}_battery")
+        hass.states.async_set(f"sensor.door{i}_battery", "50", {"device_class": "battery", "battery_voltage": 1.3, "battery_size": "AAA", "battery_quantity": 1})
+        ids.append(dev.id)
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    hub = result["result"]
+    await hass.async_block_till_done()
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=1))
+    await hass.async_block_till_done()
+    assert len(hass.config_entries.flow.async_progress_by_handler(DOMAIN)) == 3
+
+    # Bulk add two of the three
+    result = await hass.config_entries.options.async_init(hub.entry_id)
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "bulk_add"})
+    assert result["step_id"] == "bulk_add"
+    print("bulk:", result["description_placeholders"])
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"devices": ids[:2]})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    devices = [e for e in hass.config_entries.async_entries(DOMAIN) if e.data.get("entry_type") == "device"]
+    remaining = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    print("added:", sorted(e.title for e in devices), "still discovered:", [f["context"]["title_placeholders"]["name"] for f in remaining])
+    assert len(devices) == 2 and len(remaining) == 1
+
+    # Turn on auto-add, then a new device appears
+    result = await hass.config_entries.options.async_init(hub.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "hub"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {
+        "excluded_integrations": ["mobile_app"], "low_threshold": 15, "silence_factor": 1.5,
+        "replacement_mode": "auto", "auto_add": True})
+    await hass.async_block_till_done()
+    dev = dreg.async_get_or_create(config_entry_id=src_entry.entry_id, identifiers={("zha", "new")}, name="New Sensor")
+    reg.async_get_or_create("sensor", "zha", "new-battery", device_id=dev.id, original_device_class="battery", suggested_object_id="new_battery")
+    hass.states.async_set("sensor.new_battery", "50", {"device_class": "battery"})
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=30))
+    await hass.async_block_till_done()
+    titles = sorted(e.title for e in hass.config_entries.async_entries(DOMAIN) if e.data.get("entry_type") == "device")
+    print("after auto-add:", titles)
+    assert "New Sensor" in titles
