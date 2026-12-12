@@ -18,13 +18,13 @@ from .entity import TrueBatteryEntity
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    tracker = entry.runtime_data
-    async_add_entities(
-        [
+    entities = []
+    for tracker in entry.runtime_data.trackers.values():
+        entities += [
             LowBinarySensor(tracker, "battery_low"),
             NotRespondingBinarySensor(tracker, "not_responding"),
         ]
-    )
+    async_add_entities(entities)
 
 
 class LowBinarySensor(TrueBatteryEntity, BinarySensorEntity):

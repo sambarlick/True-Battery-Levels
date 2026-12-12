@@ -1,22 +1,27 @@
-"""Main entry: finds battery devices and offers them under Discovered."""
+"""The one config entry: owns every battery device and finds new ones."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
 
-from homeassistant.config_entries import SOURCE_IMPORT, SOURCE_INTEGRATION_DISCOVERY, ConfigEntry
+from homeassistant.config_entries import (
+    SOURCE_IGNORE,
+    SOURCE_INTEGRATION_DISCOVERY,
+    ConfigEntry,
+)
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers import discovery_flow, entity_registry as er
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.start import async_at_started
 
 from .const import (
-    CONF_DEVICE_ID,
-    CONF_ENTRY_TYPE,
-    CONF_NAME,
     CONF_AUTO_ADD,
+    CONF_DEVICES,
+    CONF_ENTRY_TYPE,
     CONF_EXCLUDED_INTEGRATIONS,
+    CONF_IGNORED,
+    DEFAULT_DEVICE_OPTIONS,
     DEFAULT_HUB_OPTIONS,
     DOMAIN,
     ENTRY_TYPE_HUB,
@@ -28,27 +33,73 @@ from .source import candidate_devices
 @callback
 def get_hub_entry(hass: HomeAssistant) -> ConfigEntry | None:
     for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_HUB:
+        if entry.source != SOURCE_IGNORE and entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_HUB:
             return entry
     return None
 
 
 @callback
 def get_hub_options(hass: HomeAssistant) -> dict[str, Any]:
+    """Global settings (without the device list)."""
     entry = get_hub_entry(hass)
-    return {**DEFAULT_HUB_OPTIONS, **(entry.options if entry else {})}
+    options = dict(entry.options) if entry else {}
+    options.pop(CONF_DEVICES, None)
+    options.pop(CONF_IGNORED, None)
+    return {**DEFAULT_HUB_OPTIONS, **options}
 
 
-class Hub:
-    """Scans for battery devices and raises discovery flows for new ones."""
+@callback
+def device_candidates(hass: HomeAssistant) -> tuple[dict[str, str], dict[str, str]]:
+    """Battery devices not yet added: ({new id: name}, {ignored id: name})."""
+    entry = get_hub_entry(hass)
+    added = entry.options.get(CONF_DEVICES, {}) if entry else {}
+    ignored = set(entry.options.get(CONF_IGNORED, [])) if entry else set()
+    excluded = get_hub_options(hass)[CONF_EXCLUDED_INTEGRATIONS]
+    new: dict[str, str] = {}
+    skipped: dict[str, str] = {}
+    for device_id, (name, _src) in candidate_devices(hass, excluded).items():
+        if device_id in added:
+            continue
+        (skipped if device_id in ignored else new)[device_id] = name
+    return new, skipped
+
+
+def options_with_devices(
+    options: dict[str, Any], add: list[str], ignore: list[str]
+) -> dict[str, Any]:
+    """Options with devices added (on Auto settings) and others put on the ignored list."""
+    devices = {k: dict(v) for k, v in options.get(CONF_DEVICES, {}).items()}
+    for device_id in add:
+        devices.setdefault(device_id, dict(DEFAULT_DEVICE_OPTIONS))
+    ignored = (set(options.get(CONF_IGNORED, [])) | set(ignore)) - set(add) - set(devices)
+    return {**options, CONF_DEVICES: devices, CONF_IGNORED: sorted(ignored)}
+
+
+def options_without_device(options: dict[str, Any], device_id: str) -> dict[str, Any]:
+    """Options with a device removed and put on the ignored list."""
+    devices = {k: dict(v) for k, v in options.get(CONF_DEVICES, {}).items() if k != device_id}
+    ignored = sorted(set(options.get(CONF_IGNORED, [])) | {device_id})
+    return {**options, CONF_DEVICES: devices, CONF_IGNORED: ignored}
+
+
+class Manager:
+    """Runs a tracker per battery device and raises the new-devices card."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
+        self.trackers: dict[str, Any] = {}
         self._unsubs: list[CALLBACK_TYPE] = []
         self._scan_unsub: CALLBACK_TYPE | None = None
 
     async def async_start(self) -> None:
+        from .tracker import DeviceTracker  # avoid import cycle
+
+        for device_id in self.entry.options.get(CONF_DEVICES, {}):
+            tracker = DeviceTracker(self.hass, self.entry, device_id)
+            await tracker.async_start()
+            self.trackers[device_id] = tracker
+
         self._unsubs.append(async_at_started(self.hass, self._handle_started))
         self._unsubs.append(
             self.hass.bus.async_listen(
@@ -64,6 +115,8 @@ class Hub:
         if self._scan_unsub:
             self._scan_unsub()
             self._scan_unsub = None
+        for tracker in self.trackers.values():
+            tracker.async_stop()
 
     @callback
     def _handle_started(self, _hass: HomeAssistant) -> None:
@@ -83,27 +136,15 @@ class Hub:
     @callback
     def _scan(self, _now: datetime | None = None) -> None:
         self._scan_unsub = None
-        options = get_hub_options(self.hass)
-        new = {
-            device_id: name
-            for device_id, (name, _src) in candidate_devices(
-                self.hass, options[CONF_EXCLUDED_INTEGRATIONS]
-            ).items()
-            if not self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, device_id)
-        }
+        new, _ignored = device_candidates(self.hass)
         if not new:
             return
-        if options[CONF_AUTO_ADD]:
-            for device_id, name in new.items():
-                self.hass.async_create_task(
-                    self.hass.config_entries.flow.async_init(
-                        DOMAIN,
-                        context={"source": SOURCE_IMPORT},
-                        data={CONF_DEVICE_ID: device_id, CONF_NAME: name},
-                    )
-                )
+        if get_hub_options(self.hass)[CONF_AUTO_ADD]:
+            self.hass.config_entries.async_update_entry(
+                self.entry, options=options_with_devices(dict(self.entry.options), list(new), [])
+            )
             return
-        # One "New battery devices found" card under Discovered, not one per device
+        # One "New battery devices found" card under Discovered
         discovery_flow.async_create_flow(
             self.hass, DOMAIN, context={"source": SOURCE_INTEGRATION_DISCOVERY}, data={}
         )

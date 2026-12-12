@@ -28,7 +28,8 @@ CONF_EXCLUDED_INTEGRATIONS = "excluded_integrations"
 CONF_LOW_THRESHOLD = "low_threshold"
 CONF_SILENCE_FACTOR = "silence_factor"
 CONF_AUTO_ADD = "auto_add"
-CONF_DEVICES = "devices"
+CONF_DEVICES = "devices"  # options: {device_id: settings}; forms: list of device ids
+CONF_IGNORED = "ignored"  # options: device ids left out of discovery
 
 AUTO = "auto"
 
@@ -55,6 +56,7 @@ DEFAULT_DEVICE_OPTIONS = {
     CONF_BATTERY_QUANTITY: 0,
     CONF_CHEMISTRY: AUTO,
     CONF_REPLACEMENT_MODE: MODE_DEFAULT,
+    CONF_LOW_THRESHOLD: 0,  # 0 = use the global threshold
 }
 
 # Never treat these integrations' entities as a battery source
@@ -75,3 +77,5 @@ SCAN_DEBOUNCE = 15  # seconds
 
 # Bus events that prove a device is alive (they carry device_id)
 SEEN_EVENTS = ("zha_event", "zwave_js_value_notification", "zwave_js_notification")
+
+DATA_MIGRATING = f"{DOMAIN}_migrating"

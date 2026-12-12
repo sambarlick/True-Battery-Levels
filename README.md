@@ -34,16 +34,26 @@ Phones and tablets (`mobile_app`) are left out of discovery by default. You can 
 
 ## Installation
 
-1. HACS → three dots → Custom repositories → add this repository as an *Integration*
-2. Install **True Battery Levels** and restart Home Assistant
-3. Settings → Devices & services → Add integration → **True Battery Levels**
-4. A checklist of every battery device found appears, all ticked. Untick any you don't want and submit. Ticked devices are added on Auto settings, which you can change per device afterwards. Unticked devices go to the Ignored list, where you can restore them
+1. Install **True Battery Levels** from the Marketplace (or HACS)
+2. Settings → Devices & services → Add integration → **True Battery Levels**
+3. A checklist of every battery device found appears, all ticked. Untick any you don't want and submit
 
-To add more devices later, press **Add device** on the integration's page, or use **Configure → Add devices**. New devices show up as a single *New battery devices found* card under Discovered, which opens the same checklist. They can also be added automatically (see Settings).
+Everything lives in one entry, with each battery listed under it as its own device.
+
+## Settings
+
+Open the integration's **⚙** for:
+
+- **Add devices**: the checklist of new devices. Devices you left out earlier are listed as *(ignored)*; tick one to add it
+- **Battery settings**: choose a battery to set its type, count, chemistry, replacement detection and its own low threshold
+- **Global settings**: default low threshold, not-responding factor, default replacement detection, integrations left out of discovery, and automatic adding
+
+New devices show up as a single *New battery devices found* card under Discovered, which opens the same checklist, or are added automatically if you turn that on.
 
 ## Removing
 
-Delete the **True Battery Levels** entry (the main one, not a device) to remove the whole integration: every device, the Ignored list and saved model settings. To remove a single device, delete just that device's entry.
+- **One battery:** open its device page and delete it. It's left out of discovery from then on; restore it from **Add devices**
+- **Everything:** delete the True Battery Levels entry. That removes every battery device, its history and saved model settings
 
 ## Devices and entities
 

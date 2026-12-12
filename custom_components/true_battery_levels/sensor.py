@@ -24,9 +24,9 @@ from .entity import TrueBatteryEntity
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    tracker = entry.runtime_data
-    async_add_entities(
-        [
+    entities = []
+    for tracker in entry.runtime_data.trackers.values():
+        entities += [
             LevelSensor(tracker, "true_battery_level"),
             VoltageSensor(tracker, "battery_voltage"),
             ChemistrySensor(tracker, "battery_chemistry"),
@@ -34,7 +34,7 @@ async def async_setup_entry(
             TypeSensor(tracker, "battery_type"),
             QuantitySensor(tracker, "battery_quantity"),
         ]
-    )
+    async_add_entities(entities)
 
 
 class LevelSensor(TrueBatteryEntity, SensorEntity):

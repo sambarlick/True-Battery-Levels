@@ -15,7 +15,7 @@ def battery_device_info(tracker: DeviceTracker) -> DeviceInfo:
     """Device for this battery, linked to the device it powers."""
     hass = tracker.hass
     parent = dr.async_get(hass).async_get(tracker.device_id)
-    name = tracker.entry.title
+    name = tracker.device_name
     info = DeviceInfo(
         identifiers={(DOMAIN, tracker.device_id)},
         name=f"{name} Battery",

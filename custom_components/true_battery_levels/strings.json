@@ -2,47 +2,31 @@
   "config": {
     "flow_title": "{name}",
     "step": {
-      "confirm": {
-        "title": "{name}",
-        "description": "{detected}\n\nEach Auto choice shows what was detected. Change any you know better.{suggest}",
-        "data": {
-          "battery_type": "Battery type",
-          "battery_quantity": "Number of batteries",
-          "chemistry": "Chemistry",
-          "replacement_mode": "Battery replacement detection",
-          "apply_to_model": "Use this battery for every device of this model"
-        },
-        "data_description": {
-          "chemistry": "Only used for 1.5 V cells. Coin cells and CR123A are always lithium.",
-          "replacement_mode": "What to do when a voltage jump suggests a new battery.",
-          "apply_to_model": "Saved on this system only. Other devices of the same manufacturer and model left on Auto will use it."
-        }
-      },
       "user": {
         "title": "Add battery devices",
-        "description": "{count} battery devices found. All are ticked: untick any you don't want, then submit. Ticked devices are added on Auto settings, which you can change per device afterwards. Unticked devices go to the Ignored list, where you can restore them.",
+        "description": "{count} new battery devices found. They're ticked: untick any you don't want, then submit. Ticked devices are added on Auto settings, which you can change per device in Battery settings. Unticked devices are left out of discovery; tick one marked (ignored) to add it later.",
         "data": {
           "devices": "Devices"
         }
       },
       "discovered": {
         "title": "New battery devices",
-        "description": "{count} battery devices found. All are ticked: untick any you don't want, then submit. Ticked devices are added on Auto settings, which you can change per device afterwards. Unticked devices go to the Ignored list, where you can restore them.",
+        "description": "{count} new battery devices found. They're ticked: untick any you don't want, then submit. Ticked devices are added on Auto settings, which you can change per device in Battery settings. Unticked devices are left out of discovery; tick one marked (ignored) to add it later.",
         "data": {
           "devices": "Devices"
         }
       }
     },
     "abort": {
-      "already_configured": "This device is already set up.",
+      "already_configured": "Already set up.",
       "no_devices": "No new battery devices found.",
-      "devices_added": "Adding {count} devices. They'll appear in the list in a moment."
+      "devices_added": "Adding {count} devices. They'll appear in a moment."
     }
   },
   "options": {
     "step": {
       "hub": {
-        "title": "True Battery Levels settings",
+        "title": "Global settings",
         "data": {
           "excluded_integrations": "Integrations to leave out of discovery",
           "low_threshold": "Battery low threshold",
@@ -57,36 +41,47 @@
         }
       },
       "device": {
-        "title": "Battery settings",
+        "title": "{name}",
         "description": "{detected}\n\nEach Auto choice shows what was detected. Change any you know better.{suggest}",
         "data": {
           "battery_type": "Battery type",
           "battery_quantity": "Number of batteries",
           "chemistry": "Chemistry",
           "replacement_mode": "Battery replacement detection",
-          "apply_to_model": "Use this battery for every device of this model"
+          "apply_to_model": "Use this battery for every device of this model",
+          "low_threshold": "Low threshold (0 = use global, {global_low}%)"
         },
         "data_description": {
-          "apply_to_model": "Saved on this system only. Other devices of the same manufacturer and model left on Auto will use it."
+          "apply_to_model": "Saved on this system only. Other devices of the same manufacturer and model left on Auto will use it.",
+          "low_threshold": "Warn earlier or later for this battery only."
         }
       },
       "init": {
         "title": "True Battery Levels",
         "menu_options": {
-          "bulk_add": "Add devices",
-          "hub": "Settings"
+          "add_devices": "Add devices",
+          "pick": "Battery settings",
+          "hub": "Global settings"
         }
       },
-      "bulk_add": {
+      "add_devices": {
         "title": "Add battery devices",
-        "description": "{count} battery devices found. All are ticked: untick any you don't want, then submit. Ticked devices are added on Auto settings, which you can change per device afterwards. Unticked devices go to the Ignored list, where you can restore them.",
+        "description": "{count} new battery devices found. They're ticked: untick any you don't want, then submit. Ticked devices are added on Auto settings, which you can change per device in Battery settings. Unticked devices are left out of discovery; tick one marked (ignored) to add it later.",
         "data": {
           "devices": "Devices"
+        }
+      },
+      "pick": {
+        "title": "Battery settings",
+        "description": "Choose the battery to change.",
+        "data": {
+          "device_id": "Battery"
         }
       }
     },
     "abort": {
-      "no_devices": "No new battery devices found."
+      "no_devices": "No new battery devices found.",
+      "no_batteries": "No batteries added yet."
     }
   },
   "selector": {

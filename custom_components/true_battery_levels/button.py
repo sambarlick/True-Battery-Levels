@@ -13,7 +13,10 @@ from .entity import TrueBatteryEntity
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    async_add_entities([ReplacedButton(entry.runtime_data, "battery_replaced")])
+    async_add_entities(
+        ReplacedButton(tracker, "battery_replaced")
+        for tracker in entry.runtime_data.trackers.values()
+    )
 
 
 class ReplacedButton(TrueBatteryEntity, ButtonEntity):

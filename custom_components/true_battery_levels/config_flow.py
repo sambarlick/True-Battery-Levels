@@ -7,14 +7,13 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import (
-    SOURCE_IGNORE,
-    SOURCE_IMPORT,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.selector import (
     BooleanSelector,
     NumberSelector,
@@ -39,14 +38,12 @@ from .const import (
     CONF_DEVICE_ID,
     CONF_ENTRY_TYPE,
     CONF_LOW_THRESHOLD,
-    CONF_NAME,
     CONF_EXCLUDED_INTEGRATIONS,
     CONF_REPLACEMENT_MODE,
     CONF_SILENCE_FACTOR,
     DEFAULT_DEVICE_OPTIONS,
     DEFAULT_HUB_OPTIONS,
     DOMAIN,
-    ENTRY_TYPE_DEVICE,
     ENTRY_TYPE_HUB,
     HUB_UNIQUE_ID,
     NEW_DEVICES_UNIQUE_ID,
@@ -57,8 +54,12 @@ from .const import (
     EXCLUSION_SUGGESTIONS,
     REPLACEMENT_MODES,
 )
-from .hub import get_hub_entry, get_hub_options
-from .source import candidate_devices
+from .hub import (
+    device_candidates,
+    get_hub_entry,
+    get_hub_options,
+    options_with_devices,
+)
 
 
 MODE_LABELS = {
@@ -95,6 +96,13 @@ def _device_schema(det: Detection, global_mode: str) -> vol.Schema:
                 [SelectOptionDict(value=MODE_DEFAULT, label=f"Use global default ({MODE_LABELS[global_mode]})")]
                 + [SelectOptionDict(value=m, label=MODE_LABELS[m]) for m in REPLACEMENT_MODES]
             ),
+        }
+    )
+    schema = schema.extend(
+        {
+            vol.Required(CONF_LOW_THRESHOLD): NumberSelector(
+                NumberSelectorConfig(min=0, max=50, step=1, unit_of_measurement="%")
+            )
         }
     )
     if det.manufacturer and det.model:
@@ -166,55 +174,14 @@ def _hub_schema() -> vol.Schema:
     )
 
 
-def _checklist_schema(candidates: dict[str, str]) -> vol.Schema:
-    """Checklist of devices, all ticked."""
-    ordered = sorted(candidates.items(), key=lambda item: item[1].lower())
-    return vol.Schema(
-        {
-            vol.Optional(CONF_DEVICES, default=[d for d, _ in ordered]): SelectSelector(
-                SelectSelectorConfig(
-                    options=[SelectOptionDict(value=d, label=n) for d, n in ordered],
-                    multiple=True,
-                    mode=SelectSelectorMode.LIST,
-                )
-            )
-        }
-    )
-
-
-def _import_devices(hass: HomeAssistant, selected: list[str], candidates: dict[str, str]) -> None:
-    """Add ticked devices on Auto settings; put unticked ones on HA's Ignored list."""
-    chosen = set(selected)
-    for device_id, name in candidates.items():
-        if device_id in chosen:
-            flow = hass.config_entries.flow.async_init(
-                DOMAIN,
-                context={"source": SOURCE_IMPORT},
-                data={CONF_DEVICE_ID: device_id, CONF_NAME: name},
-            )
-        else:
-            flow = hass.config_entries.flow.async_init(
-                DOMAIN,
-                context={"source": SOURCE_IGNORE},
-                data={"unique_id": device_id, "title": name},
-            )
-        hass.async_create_task(flow)
-
-
-def _new_candidates(hass: HomeAssistant) -> dict[str, str]:
-    """Battery devices not yet added or ignored: {device_id: name}."""
-    excluded = get_hub_options(hass)[CONF_EXCLUDED_INTEGRATIONS]
-    return {
-        device_id: name
-        for device_id, (name, _src) in candidate_devices(hass, excluded).items()
-        if not hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, device_id)
-    }
-
-
 def _clean_device(user_input: dict[str, Any]) -> dict[str, Any]:
     qty = user_input[CONF_BATTERY_QUANTITY]
     cleaned = {k: v for k, v in user_input.items() if k != CONF_APPLY_TO_MODEL}
-    return {**cleaned, CONF_BATTERY_QUANTITY: 0 if qty == AUTO else int(qty)}
+    return {
+        **cleaned,
+        CONF_BATTERY_QUANTITY: 0 if qty == AUTO else int(qty),
+        CONF_LOW_THRESHOLD: int(user_input.get(CONF_LOW_THRESHOLD) or 0),
+    }
 
 
 def _clean_hub(user_input: dict[str, Any]) -> dict[str, Any]:
@@ -226,106 +193,96 @@ def _clean_hub(user_input: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _checklist_schema(new: dict[str, str], ignored: dict[str, str] | None = None) -> vol.Schema:
+    """Checklist: new devices ticked, previously ignored ones unticked."""
+    ignored = ignored or {}
+    ordered_new = sorted(new.items(), key=lambda item: item[1].lower())
+    ordered_ignored = sorted(ignored.items(), key=lambda item: item[1].lower())
+    options = [SelectOptionDict(value=d, label=n) for d, n in ordered_new] + [
+        SelectOptionDict(value=d, label=f"{n} (ignored)") for d, n in ordered_ignored
+    ]
+    return vol.Schema(
+        {
+            vol.Optional(CONF_DEVICES, default=[d for d, _ in ordered_new]): SelectSelector(
+                SelectSelectorConfig(options=options, multiple=True, mode=SelectSelectorMode.LIST)
+            )
+        }
+    )
+
+
+def _split(user_input: dict[str, Any], offered: list[str]) -> tuple[list[str], list[str]]:
+    """Ticked and unticked device ids."""
+    ticked = [d for d in user_input.get(CONF_DEVICES, []) if d in offered]
+    return ticked, [d for d in offered if d not in ticked]
+
+
+def _device_name(hass: HomeAssistant, device_id: str) -> str:
+    device = dr.async_get(hass).async_get(device_id)
+    return (device.name_by_user or device.name or device_id) if device else device_id
+
+
 class TrueBatteryLevelsConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle a config flow."""
+    """Setup, the Add button and the new-devices card all open the device checklist."""
 
     VERSION = 1
 
-    def __init__(self) -> None:
-        self._device_id: str | None = None
-        self._name: str | None = None
-
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """First setup and the Add button both open the device checklist."""
-        first_setup = get_hub_entry(self.hass) is None
-        if first_setup:
+        hub = get_hub_entry(self.hass)
+        if hub is None:
             await self.async_set_unique_id(HUB_UNIQUE_ID)
             self._abort_if_unique_id_configured()
-        candidates = _new_candidates(self.hass)
+        new, ignored = device_candidates(self.hass)
+        offered = [*new, *ignored]
 
-        if user_input is not None or not candidates:
-            selected = (user_input or {}).get(CONF_DEVICES, [])
-            _import_devices(self.hass, selected, candidates)
-            if first_setup:
+        if user_input is not None or not offered:
+            ticked, unticked = _split(user_input or {}, offered)
+            if hub is None:
                 return self.async_create_entry(
                     title="True Battery Levels",
                     data={CONF_ENTRY_TYPE: ENTRY_TYPE_HUB},
-                    options=dict(DEFAULT_HUB_OPTIONS),
+                    options=options_with_devices(dict(DEFAULT_HUB_OPTIONS), ticked, unticked),
                 )
-            if not candidates:
+            if not offered:
                 return self.async_abort(reason="no_devices")
-            return self.async_abort(
-                reason="devices_added", description_placeholders={"count": str(len(selected))}
-            )
+            return self._apply(hub, ticked, unticked)
 
         return self.async_show_form(
             step_id="user",
-            data_schema=_checklist_schema(candidates),
-            description_placeholders={"count": str(len(candidates))},
+            data_schema=_checklist_schema(new, ignored),
+            description_placeholders={"count": str(len(new))},
         )
 
     async def async_step_integration_discovery(
         self, discovery_info: dict[str, Any]
     ) -> ConfigFlowResult:
-        if CONF_DEVICE_ID not in discovery_info:
-            # The single "New battery devices found" card
-            await self.async_set_unique_id(NEW_DEVICES_UNIQUE_ID)
-            self._abort_if_unique_id_configured()
-            self.context["title_placeholders"] = {"name": "New battery devices found"}
-            return await self.async_step_discovered()
-        self._device_id = discovery_info[CONF_DEVICE_ID]
-        self._name = discovery_info.get(CONF_NAME) or self._device_id
-        await self.async_set_unique_id(self._device_id)
+        """The single "New battery devices found" card."""
+        await self.async_set_unique_id(NEW_DEVICES_UNIQUE_ID)
         self._abort_if_unique_id_configured()
-        if get_hub_options(self.hass)[CONF_AUTO_ADD]:
-            return self._create_device_entry(dict(DEFAULT_DEVICE_OPTIONS))
-        self.context["title_placeholders"] = {"name": self._name}
-        return await self.async_step_confirm()
+        if get_hub_entry(self.hass) is None:
+            return self.async_abort(reason="no_devices")
+        self.context["title_placeholders"] = {"name": "New battery devices found"}
+        return await self.async_step_discovered()
 
     async def async_step_discovered(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        candidates = _new_candidates(self.hass)
-        if not candidates:
+        hub = get_hub_entry(self.hass)
+        new, _ignored = device_candidates(self.hass)
+        if hub is None or not new:
             return self.async_abort(reason="no_devices")
         if user_input is not None:
-            selected = user_input.get(CONF_DEVICES, [])
-            _import_devices(self.hass, selected, candidates)
-            return self.async_abort(
-                reason="devices_added", description_placeholders={"count": str(len(selected))}
-            )
+            ticked, unticked = _split(user_input, list(new))
+            return self._apply(hub, ticked, unticked)
         return self.async_show_form(
             step_id="discovered",
-            data_schema=_checklist_schema(candidates),
-            description_placeholders={"count": str(len(candidates))},
+            data_schema=_checklist_schema(new),
+            description_placeholders={"count": str(len(new))},
         )
 
-    async def async_step_import(self, import_data: dict[str, Any]) -> ConfigFlowResult:
-        """Add a device on Auto settings without a form (bulk add)."""
-        self._device_id = import_data[CONF_DEVICE_ID]
-        self._name = import_data.get(CONF_NAME) or self._device_id
-        # Take over from any open discovery flow for the same device
-        await self.async_set_unique_id(self._device_id, raise_on_progress=False)
-        self._abort_if_unique_id_configured()
-        return self._create_device_entry(dict(DEFAULT_DEVICE_OPTIONS))
-
-    def _create_device_entry(self, options: dict[str, Any]) -> ConfigFlowResult:
-        return self.async_create_entry(
-            title=self._name or "Battery device",
-            data={CONF_ENTRY_TYPE: ENTRY_TYPE_DEVICE, CONF_DEVICE_ID: self._device_id},
-            options=options,
+    def _apply(self, hub: ConfigEntry, ticked: list[str], unticked: list[str]) -> ConfigFlowResult:
+        self.hass.config_entries.async_update_entry(
+            hub, options=options_with_devices(dict(hub.options), ticked, unticked)
         )
-
-    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        det = await async_detect(self.hass, self._device_id)
-        if user_input is not None:
-            await _async_save_model(self.hass, det, user_input)
-            return self._create_device_entry(_clean_device(user_input))
-        global_mode = get_hub_options(self.hass)[CONF_REPLACEMENT_MODE]
-        return self.async_show_form(
-            step_id="confirm",
-            data_schema=self.add_suggested_values_to_schema(
-                _device_schema(det, global_mode), _form_values({})
-            ),
-            description_placeholders={"name": self._name or "", **_placeholders(det, {})},
+        return self.async_abort(
+            reason="devices_added", description_placeholders={"count": str(len(ticked))}
         )
 
     @staticmethod
@@ -335,51 +292,86 @@ class TrueBatteryLevelsConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class TrueBatteryLevelsOptionsFlow(OptionsFlow):
-    """Options for the main entry and for each device."""
+    """The ⚙ menu: add devices, battery settings, global settings."""
+
+    def __init__(self) -> None:
+        self._device_id: str | None = None
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if self.config_entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_HUB:
-            return self.async_show_menu(step_id="init", menu_options=["bulk_add", "hub"])
-        return await self.async_step_device()
+        return self.async_show_menu(step_id="init", menu_options=["add_devices", "pick", "hub"])
 
-    async def async_step_bulk_add(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        candidates = _new_candidates(self.hass)
-        if not candidates:
+    async def async_step_add_devices(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        new, ignored = device_candidates(self.hass)
+        offered = [*new, *ignored]
+        if not offered:
             return self.async_abort(reason="no_devices")
         if user_input is not None:
-            _import_devices(self.hass, user_input.get(CONF_DEVICES, []), candidates)
-            return self.async_create_entry(data=dict(self.config_entry.options))
+            ticked, unticked = _split(user_input, offered)
+            return self.async_create_entry(
+                data=options_with_devices(dict(self.config_entry.options), ticked, unticked)
+            )
         return self.async_show_form(
-            step_id="bulk_add",
-            data_schema=_checklist_schema(candidates),
-            description_placeholders={"count": str(len(candidates))},
+            step_id="add_devices",
+            data_schema=_checklist_schema(new, ignored),
+            description_placeholders={"count": str(len(new))},
         )
 
-    async def async_step_hub(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_pick(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        devices = self.config_entry.options.get(CONF_DEVICES, {})
+        if not devices:
+            return self.async_abort(reason="no_batteries")
         if user_input is not None:
-            return self.async_create_entry(data=_clean_hub(user_input))
-        current = {**DEFAULT_HUB_OPTIONS, **self.config_entry.options}
+            self._device_id = user_input[CONF_DEVICE_ID]
+            return await self.async_step_device()
+        names = {device_id: _device_name(self.hass, device_id) for device_id in devices}
+        options = [
+            SelectOptionDict(value=d, label=n)
+            for d, n in sorted(names.items(), key=lambda item: item[1].lower())
+        ]
         return self.async_show_form(
-            step_id="hub",
-            data_schema=self.add_suggested_values_to_schema(_hub_schema(), current),
+            step_id="pick",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_DEVICE_ID): SelectSelector(SelectSelectorConfig(options=options))}
+            ),
         )
 
     async def async_step_device(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        tracker = getattr(self.config_entry, "runtime_data", None)
+        device_id = self._device_id
+        manager = getattr(self.config_entry, "runtime_data", None)
+        tracker = manager.trackers.get(device_id) if manager else None
         stored = (
             (tracker.data.get("chemistry"), tracker.data.get("chemistry_source"))
-            if tracker is not None and hasattr(tracker, "data")
+            if tracker is not None
             else (None, None)
         )
-        det = await async_detect(self.hass, self.config_entry.data[CONF_DEVICE_ID], stored)
+        det = await async_detect(self.hass, device_id, stored)
+        options = dict(self.config_entry.options)
+        current = options.get(CONF_DEVICES, {}).get(device_id, {})
+
         if user_input is not None:
             await _async_save_model(self.hass, det, user_input)
-            return self.async_create_entry(data=_clean_device(user_input))
-        global_mode = get_hub_options(self.hass)[CONF_REPLACEMENT_MODE]
+            devices = {k: dict(v) for k, v in options.get(CONF_DEVICES, {}).items()}
+            devices[device_id] = _clean_device(user_input)
+            return self.async_create_entry(data={**options, CONF_DEVICES: devices})
+
+        hub_options = get_hub_options(self.hass)
         return self.async_show_form(
             step_id="device",
             data_schema=self.add_suggested_values_to_schema(
-                _device_schema(det, global_mode), _form_values(self.config_entry.options)
+                _device_schema(det, hub_options[CONF_REPLACEMENT_MODE]), _form_values(current)
             ),
-            description_placeholders=_placeholders(det, dict(self.config_entry.options)),
+            description_placeholders={
+                **_placeholders(det, current),
+                "name": _device_name(self.hass, device_id),
+                "global_low": str(hub_options[CONF_LOW_THRESHOLD]),
+            },
+        )
+
+    async def async_step_hub(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        options = dict(self.config_entry.options)
+        if user_input is not None:
+            return self.async_create_entry(data={**options, **_clean_hub(user_input)})
+        return self.async_show_form(
+            step_id="hub",
+            data_schema=self.add_suggested_values_to_schema(_hub_schema(), get_hub_options(self.hass)),
         )

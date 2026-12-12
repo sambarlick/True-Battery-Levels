@@ -43,7 +43,7 @@ from .const import (
     CONF_BATTERY_QUANTITY,
     CONF_BATTERY_TYPE,
     CONF_CHEMISTRY,
-    CONF_DEVICE_ID,
+    CONF_DEVICES,
     CONF_LOW_THRESHOLD,
     CONF_REPLACEMENT_MODE,
     CONF_SILENCE_FACTOR,
@@ -98,11 +98,11 @@ def _parse(ts: str | None) -> datetime | None:
 class DeviceTracker:
     """Tracks one battery device."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, device_id: str) -> None:
         self.hass = hass
         self.entry = entry
-        self.device_id: str = entry.data[CONF_DEVICE_ID]
-        self.signal = f"{DOMAIN}_{entry.entry_id}_update"
+        self.device_id = device_id
+        self.signal = f"{DOMAIN}_{device_id}_update"
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{self.device_id}"
         )
@@ -166,7 +166,8 @@ class DeviceTracker:
 
     @property
     def options(self) -> dict[str, Any]:
-        return {**DEFAULT_DEVICE_OPTIONS, **self.entry.options}
+        devices = self.entry.options.get(CONF_DEVICES, {})
+        return {**DEFAULT_DEVICE_OPTIONS, **devices.get(self.device_id, {})}
 
     @property
     def replacement_mode(self) -> str:
@@ -179,8 +180,8 @@ class DeviceTracker:
     def device_name(self) -> str:
         device = dr.async_get(self.hass).async_get(self.device_id)
         if device is None:
-            return self.entry.title
-        return device.name_by_user or device.name or self.entry.title
+            return "Battery device"
+        return device.name_by_user or device.name or "Battery device"
 
     # ----- sources ---------------------------------------------------------
 
@@ -376,7 +377,7 @@ class DeviceTracker:
                 severity=ir.IssueSeverity.WARNING,
                 translation_key="battery_replaced",
                 translation_placeholders={"name": self.device_name},
-                data={"entry_id": self.entry.entry_id},
+                data={"entry_id": self.entry.entry_id, "device_id": self.device_id},
             )
 
     @callback
@@ -468,7 +469,9 @@ class DeviceTracker:
         self.resolution = res
         self.chemistry, self.chemistry_source = chemistry, chem_source
         self.level, self.method = level, method
-        threshold = float(get_hub_options(self.hass)[CONF_LOW_THRESHOLD])
+        threshold = float(
+            self.options[CONF_LOW_THRESHOLD] or get_hub_options(self.hass)[CONF_LOW_THRESHOLD]
+        )
         self.low = level is not None and level <= threshold
 
     # ----- storage ---------------------------------------------------------
