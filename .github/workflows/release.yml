@@ -1,0 +1,94 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump ("none" releases the current version)
+        type: choice
+        options: [patch, minor, major, none]
+        default: patch
+      title:
+        description: Release title (no version number)
+        required: true
+      notes:
+        description: Release notes (leave empty to generate them from commits)
+        required: false
+      prerelease:
+        description: Mark as pre-release
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      MANIFEST: custom_components/true_battery_levels/manifest.json
+      BUMP: ${{ inputs.bump }}
+      TITLE: ${{ inputs.title }}
+      NOTES: ${{ inputs.notes }}
+      PRERELEASE: ${{ inputs.prerelease }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out the version
+        id: version
+        run: |
+          python3 - <<'PY'
+          import json, os
+          path = os.environ["MANIFEST"]
+          manifest = json.load(open(path))
+          major, minor, patch = map(int, manifest["version"].split("."))
+          bump = os.environ["BUMP"]
+          if bump == "major":
+              major, minor, patch = major + 1, 0, 0
+          elif bump == "minor":
+              minor, patch = minor + 1, 0
+          elif bump == "patch":
+              patch += 1
+          version = f"{major}.{minor}.{patch}"
+          manifest["version"] = version
+          with open(path, "w") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={version}\n")
+          PY
+
+      - name: Stop if the tag already exists
+        run: |
+          if git rev-parse "v${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
+            echo "::error::Tag v${{ steps.version.outputs.version }} already exists. Choose a bump."
+            exit 1
+          fi
+
+      - name: Commit the version bump
+        if: inputs.bump != 'none'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Bump version to ${{ steps.version.outputs.version }}"
+          git push
+
+      - name: Tag
+        run: |
+          git tag "v${{ steps.version.outputs.version }}"
+          git push origin "v${{ steps.version.outputs.version }}"
+
+      - name: Package
+        run: |
+          cd custom_components/true_battery_levels
+          zip -r "$GITHUB_WORKSPACE/true_battery_levels.zip" . -x "__pycache__/*"
+
+      - name: Create the release
+        run: |
+          args=(--title "$TITLE")
+          if [ -n "$NOTES" ]; then args+=(--notes "$NOTES"); else args+=(--generate-notes); fi
+          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+          gh release create "v${{ steps.version.outputs.version }}" true_battery_levels.zip "${args[@]}"
