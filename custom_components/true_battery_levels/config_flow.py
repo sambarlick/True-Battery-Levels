@@ -7,6 +7,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import (
+    SOURCE_IGNORE,
     SOURCE_IMPORT,
     ConfigEntry,
     ConfigFlow,
@@ -48,6 +49,7 @@ from .const import (
     ENTRY_TYPE_DEVICE,
     ENTRY_TYPE_HUB,
     HUB_UNIQUE_ID,
+    NEW_DEVICES_UNIQUE_ID,
     MODE_ASK,
     MODE_AUTO,
     MODE_DEFAULT,
@@ -181,16 +183,22 @@ def _checklist_schema(candidates: dict[str, str]) -> vol.Schema:
 
 
 def _import_devices(hass: HomeAssistant, selected: list[str], candidates: dict[str, str]) -> None:
-    """Add each selected device on Auto settings."""
-    for device_id in selected:
-        if device_id in candidates:
-            hass.async_create_task(
-                hass.config_entries.flow.async_init(
-                    DOMAIN,
-                    context={"source": SOURCE_IMPORT},
-                    data={CONF_DEVICE_ID: device_id, CONF_NAME: candidates[device_id]},
-                )
+    """Add ticked devices on Auto settings; put unticked ones on HA's Ignored list."""
+    chosen = set(selected)
+    for device_id, name in candidates.items():
+        if device_id in chosen:
+            flow = hass.config_entries.flow.async_init(
+                DOMAIN,
+                context={"source": SOURCE_IMPORT},
+                data={CONF_DEVICE_ID: device_id, CONF_NAME: name},
             )
+        else:
+            flow = hass.config_entries.flow.async_init(
+                DOMAIN,
+                context={"source": SOURCE_IGNORE},
+                data={"unique_id": device_id, "title": name},
+            )
+        hass.async_create_task(flow)
 
 
 def _new_candidates(hass: HomeAssistant) -> dict[str, str]:
@@ -259,6 +267,12 @@ class TrueBatteryLevelsConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_integration_discovery(
         self, discovery_info: dict[str, Any]
     ) -> ConfigFlowResult:
+        if CONF_DEVICE_ID not in discovery_info:
+            # The single "New battery devices found" card
+            await self.async_set_unique_id(NEW_DEVICES_UNIQUE_ID)
+            self._abort_if_unique_id_configured()
+            self.context["title_placeholders"] = {"name": "New battery devices found"}
+            return await self.async_step_discovered()
         self._device_id = discovery_info[CONF_DEVICE_ID]
         self._name = discovery_info.get(CONF_NAME) or self._device_id
         await self.async_set_unique_id(self._device_id)
@@ -267,6 +281,22 @@ class TrueBatteryLevelsConfigFlow(ConfigFlow, domain=DOMAIN):
             return self._create_device_entry(dict(DEFAULT_DEVICE_OPTIONS))
         self.context["title_placeholders"] = {"name": self._name}
         return await self.async_step_confirm()
+
+    async def async_step_discovered(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        candidates = _new_candidates(self.hass)
+        if not candidates:
+            return self.async_abort(reason="no_devices")
+        if user_input is not None:
+            selected = user_input.get(CONF_DEVICES, [])
+            _import_devices(self.hass, selected, candidates)
+            return self.async_abort(
+                reason="devices_added", description_placeholders={"count": str(len(selected))}
+            )
+        return self.async_show_form(
+            step_id="discovered",
+            data_schema=_checklist_schema(candidates),
+            description_placeholders={"count": str(len(candidates))},
+        )
 
     async def async_step_import(self, import_data: dict[str, Any]) -> ConfigFlowResult:
         """Add a device on Auto settings without a form (bulk add)."""

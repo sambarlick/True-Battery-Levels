@@ -12,6 +12,7 @@ CONF_ENTRY_TYPE = "entry_type"
 ENTRY_TYPE_HUB = "hub"
 ENTRY_TYPE_DEVICE = "device"
 HUB_UNIQUE_ID = "hub"
+NEW_DEVICES_UNIQUE_ID = "new_devices"
 
 CONF_DEVICE_ID = "device_id"
 CONF_NAME = "name"

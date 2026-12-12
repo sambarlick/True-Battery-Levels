@@ -20,7 +20,14 @@
       },
       "user": {
         "title": "Add battery devices",
-        "description": "{count} battery devices found. All are ticked: untick any you don't want, then submit. They're added on Auto settings, which you can change per device afterwards. Unticked devices stay under Discovered, where you can ignore them.",
+        "description": "{count} battery devices found. All are ticked: untick any you don't want, then submit. Ticked devices are added on Auto settings, which you can change per device afterwards. Unticked devices go to the Ignored list, where you can restore them.",
+        "data": {
+          "devices": "Devices"
+        }
+      },
+      "discovered": {
+        "title": "New battery devices",
+        "description": "{count} battery devices found. All are ticked: untick any you don't want, then submit. Ticked devices are added on Auto settings, which you can change per device afterwards. Unticked devices go to the Ignored list, where you can restore them.",
         "data": {
           "devices": "Devices"
         }
@@ -72,7 +79,7 @@
       },
       "bulk_add": {
         "title": "Add battery devices",
-        "description": "{count} battery devices found. All are ticked: untick any you don't want, then submit. They're added on Auto settings, which you can change per device afterwards. Unticked devices stay under Discovered, where you can ignore them.",
+        "description": "{count} battery devices found. All are ticked: untick any you don't want, then submit. Ticked devices are added on Auto settings, which you can change per device afterwards. Unticked devices go to the Ignored list, where you can restore them.",
         "data": {
           "devices": "Devices"
         }

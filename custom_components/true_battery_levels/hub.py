@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY, ConfigEntry
+from homeassistant.config_entries import SOURCE_IMPORT, SOURCE_INTEGRATION_DISCOVERY, ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers import discovery_flow, entity_registry as er
 from homeassistant.helpers.event import async_call_later
@@ -15,6 +15,7 @@ from .const import (
     CONF_DEVICE_ID,
     CONF_ENTRY_TYPE,
     CONF_NAME,
+    CONF_AUTO_ADD,
     CONF_EXCLUDED_INTEGRATIONS,
     DEFAULT_HUB_OPTIONS,
     DOMAIN,
@@ -82,13 +83,27 @@ class Hub:
     @callback
     def _scan(self, _now: datetime | None = None) -> None:
         self._scan_unsub = None
-        excluded = get_hub_options(self.hass)[CONF_EXCLUDED_INTEGRATIONS]
-        for device_id, (name, _src) in candidate_devices(self.hass, excluded).items():
-            if self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, device_id):
-                continue  # already added or ignored
-            discovery_flow.async_create_flow(
-                self.hass,
-                DOMAIN,
-                context={"source": SOURCE_INTEGRATION_DISCOVERY},
-                data={CONF_DEVICE_ID: device_id, CONF_NAME: name},
-            )
+        options = get_hub_options(self.hass)
+        new = {
+            device_id: name
+            for device_id, (name, _src) in candidate_devices(
+                self.hass, options[CONF_EXCLUDED_INTEGRATIONS]
+            ).items()
+            if not self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, device_id)
+        }
+        if not new:
+            return
+        if options[CONF_AUTO_ADD]:
+            for device_id, name in new.items():
+                self.hass.async_create_task(
+                    self.hass.config_entries.flow.async_init(
+                        DOMAIN,
+                        context={"source": SOURCE_IMPORT},
+                        data={CONF_DEVICE_ID: device_id, CONF_NAME: name},
+                    )
+                )
+            return
+        # One "New battery devices found" card under Discovered, not one per device
+        discovery_flow.async_create_flow(
+            self.hass, DOMAIN, context={"source": SOURCE_INTEGRATION_DISCOVERY}, data={}
+        )

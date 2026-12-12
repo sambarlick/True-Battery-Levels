@@ -13,7 +13,7 @@ Most battery devices convert voltage to a percentage with a straight line, but r
 - **Battery type and count** looked up automatically from the device itself or the bundled device library, with your own setting taking priority
 - **Battery replacement detection**: Auto, Ask (raises a repair to confirm) or Off, set globally and per device
 - **Not responding** detection that learns each device's normal check-in interval
-- **Discovery**: battery devices from any integration appear under *Discovered* on Settings → Devices & services
+- **Discovery**: battery devices from any integration are offered in one checklist, from a single *New battery devices found* card under Discovered
 - Entities are added to the existing device, not a new one
 
 ## Works with any integration
@@ -37,9 +37,9 @@ Phones and tablets (`mobile_app`) are left out of discovery by default. You can 
 1. HACS → three dots → Custom repositories → add this repository as an *Integration*
 2. Install **True Battery Levels** and restart Home Assistant
 3. Settings → Devices & services → Add integration → **True Battery Levels**
-4. A checklist of every battery device found appears, all ticked. Untick any you don't want and submit. Devices are added on Auto settings, which you can change per device afterwards
+4. A checklist of every battery device found appears, all ticked. Untick any you don't want and submit. Ticked devices are added on Auto settings, which you can change per device afterwards. Unticked devices go to the Ignored list, where you can restore them
 
-To add more devices later, press **Add service** on the integration's page, or use **Configure → Add devices**. New devices also appear under *Discovered*, or can be added automatically (see Settings).
+To add more devices later, press **Add service** on the integration's page, or use **Configure → Add devices**. New devices show up as a single *New battery devices found* card under Discovered, which opens the same checklist. They can also be added automatically (see Settings).
 
 ## Entities (per device)
 

@@ -31,26 +31,10 @@ async def _make_device(hass):
 async def test_full_flow(hass, freezer):
     dev = await _make_device(hass)
 
-    # Main entry
+    # First setup: checklist with the device ticked
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert result["step_id"] == "user"
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": []})
-    assert result["type"] == "create_entry"
-    await hass.async_block_till_done()
-    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
-    await hass.async_block_till_done()
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=1))
-    await hass.async_block_till_done()
-
-    # Discovered
-    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
-    assert len(flows) == 1, flows
-    assert flows[0]["context"]["title_placeholders"]["name"] == "Lounge Dimmer"
-
-    result = await hass.config_entries.flow.async_configure(
-        flows[0]["flow_id"],
-        {"battery_type": "auto", "battery_quantity": "auto", "chemistry": "auto", "replacement_mode": "default"},
-    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": [dev.id]})
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
 
@@ -194,18 +178,14 @@ async def test_any_integration_z2m_style(hass, freezer):
     hass.states.async_set("sensor.phone_battery", "80", {"device_class": "battery"})
 
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": []})
+    offered = [o["label"] for o in result["data_schema"].schema["devices"].config["options"]]
+    print("discovered:", offered)
+    assert offered == ["Hall Sensor"]
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": [dev.id]})
     await hass.async_block_till_done()
-    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
-    await hass.async_block_till_done()
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=1))
-    await hass.async_block_till_done()
-    names = [f["context"]["title_placeholders"]["name"] for f in hass.config_entries.flow.async_progress_by_handler(DOMAIN)]
-    print("discovered:", names)
-    assert names == ["Hall Sensor"]
-
-    flow = hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]
-    await hass.config_entries.flow.async_configure(flow["flow_id"],
+    entry = next(e for e in hass.config_entries.async_entries(DOMAIN) if e.unique_id == dev.id)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(result["flow_id"],
         {"battery_type": "CR2450", "battery_quantity": "1", "chemistry": "auto", "replacement_mode": "default"})
     await hass.async_block_till_done()
     level = hass.states.get("sensor.hall_sensor_true_battery_level")
@@ -252,15 +232,15 @@ async def test_bulk_add_and_auto_add(hass):
         hass.states.async_set(f"sensor.door{i}_battery", "50", {"device_class": "battery", "battery_voltage": 1.3, "battery_size": "AAA", "battery_quantity": 1})
         ids.append(dev.id)
 
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": []})
-    hub = result["result"]
-    await hass.async_block_till_done()
-    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    hub = MockConfigEntry(domain=DOMAIN, unique_id="hub", data={"entry_type": "hub"}, options={})
+    hub.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(hub.entry_id)
     await hass.async_block_till_done()
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=1))
     await hass.async_block_till_done()
-    assert len(hass.config_entries.flow.async_progress_by_handler(DOMAIN)) == 3
+    cards = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    print("cards:", [c["context"]["title_placeholders"]["name"] for c in cards])
+    assert len(cards) == 1 and cards[0]["context"]["title_placeholders"]["name"] == "New battery devices found"
 
     # Bulk add two of the three
     result = await hass.config_entries.options.async_init(hub.entry_id)
@@ -272,9 +252,9 @@ async def test_bulk_add_and_auto_add(hass):
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
     devices = [e for e in hass.config_entries.async_entries(DOMAIN) if e.data.get("entry_type") == "device"]
-    remaining = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
-    print("added:", sorted(e.title for e in devices), "still discovered:", [f["context"]["title_placeholders"]["name"] for f in remaining])
-    assert len(devices) == 2 and len(remaining) == 1
+    ignored = [e.title for e in hass.config_entries.async_entries(DOMAIN, include_ignore=True) if e.source == "ignore"]
+    print("added:", sorted(e.title for e in devices), "ignored:", ignored)
+    assert len(devices) == 2 and ignored == ["Garage Door"]
 
     # Turn on auto-add, then a new device appears
     result = await hass.config_entries.options.async_init(hub.entry_id)
@@ -354,21 +334,18 @@ async def test_local_model_memory_and_suggest_link(hass):
     assert await hass.config_entries.async_setup(hub.entry_id)
     await hass.async_block_till_done()
 
-    # Add device B on Auto first: type unknown (2.6 V is ambiguous)
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "import"}, data={"device_id": b.id, "name": "Study Motion"})
+    for dev in (a, b):
+        await hass.config_entries.flow.async_init(DOMAIN, context={"source": "import"}, data={"device_id": dev.id, "name": dev.name})
     await hass.async_block_till_done()
     assert hass.states.get("sensor.study_motion_true_battery_level").attributes["battery_type"] is None
 
-    # Add device A by hand with 2 x AAA, saved for the model
-    flow = next(f for f in hass.config_entries.flow.async_progress_by_handler(DOMAIN) if f["context"].get("unique_id") == a.id)
-    result = await hass.config_entries.flow.async_configure(flow["flow_id"])
-    print("suggest:", result["description_placeholders"]["suggest"][:120])
+    entry_a = next(e for e in hass.config_entries.async_entries(DOMAIN) if e.unique_id == a.id)
+    result = await hass.config_entries.options.async_init(entry_a.entry_id)
     assert "apply_to_model" in result["data_schema"].schema
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {
         "battery_type": "AAA", "battery_quantity": "2", "chemistry": "alkaline",
         "replacement_mode": "default", "apply_to_model": True})
-    assert result["type"] == "create_entry"
-    assert "apply_to_model" not in result["result"].options
+    assert result["type"] == "create_entry" and "apply_to_model" not in result["data"]
     await hass.async_block_till_done()
 
     # Device B picks it up straight away, from local memory
@@ -407,7 +384,14 @@ async def test_setup_and_add_button_show_checklist(hass):
     print("\nafter setup:", devices)
     assert devices == ["Door A", "Door B"]
 
-    # Add button with the hub in place: checklist of what's left
+    # Unticked Door C went to the Ignored list, so the Add button has nothing left
+    ignored = [e.title for e in hass.config_entries.async_entries(DOMAIN, include_ignore=True) if e.source == "ignore"]
+    assert ignored == ["Door C"]
+
+    # Un-ignore Door C, then the Add button offers it
+    ignore_entry = next(e for e in hass.config_entries.async_entries(DOMAIN, include_ignore=True) if e.source == "ignore")
+    await hass.config_entries.async_remove(ignore_entry.entry_id)
+    await hass.async_block_till_done()
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert result["step_id"] == "user" and result["description_placeholders"]["count"] == "1"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": [ids[2]]})
