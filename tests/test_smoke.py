@@ -38,7 +38,7 @@ async def test_full_flow(hass, freezer):
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
 
-    level = hass.states.get("sensor.lounge_dimmer_true_battery_level")
+    level = hass.states.get("sensor.lounge_dimmer_battery_true_level")
     print("level:", level.state, dict(level.attributes))
     # 1.2 V single AAA: ambiguous chemistry -> falls back to device %
     assert level.attributes["method"] == "device"
@@ -52,7 +52,7 @@ async def test_full_flow(hass, freezer):
     await hass.async_block_till_done()
     # Second reading needed? first reading established 'recent' only if it was processed
     replaced = hass.states.get("sensor.lounge_dimmer_battery_last_replaced")
-    level = hass.states.get("sensor.lounge_dimmer_true_battery_level")
+    level = hass.states.get("sensor.lounge_dimmer_battery_true_level")
     print("replaced:", replaced.state, "level:", level.state, dict(level.attributes))
     assert replaced.state not in ("unknown", "unavailable")
     assert level.attributes["chemistry_source"] == "provisional"
@@ -69,7 +69,7 @@ async def test_full_flow(hass, freezer):
 
     # Button
     await hass.services.async_call("button", "press", {"entity_id": "button.lounge_dimmer_battery_replaced"}, blocking=True)
-    nr = hass.states.get("binary_sensor.lounge_dimmer_not_responding")
+    nr = hass.states.get("binary_sensor.lounge_dimmer_battery_not_responding")
     low = hass.states.get("binary_sensor.lounge_dimmer_battery_low")
     print("not_responding:", nr.state, dict(nr.attributes), "low:", low.state)
 
@@ -114,7 +114,7 @@ async def test_ask_mode_and_silence(hass, freezer):
     freezer.tick(timedelta(hours=25))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    nr = hass.states.get("binary_sensor.lounge_dimmer_not_responding")
+    nr = hass.states.get("binary_sensor.lounge_dimmer_battery_not_responding")
     print("nr:", nr.state)
     assert nr.state == "on"
     issues = [i for (d, i) in ir.async_get(hass).issues if d == DOMAIN]
@@ -139,7 +139,7 @@ async def test_learns_checkin_interval(hass, freezer):
         hass.states.async_set("sensor.lounge_dimmer_battery", "49", attrs)
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
-    nr = hass.states.get("binary_sensor.lounge_dimmer_not_responding")
+    nr = hass.states.get("binary_sensor.lounge_dimmer_battery_not_responding")
     print("learned:", dict(nr.attributes))
     assert nr.attributes["learned_gaps"] >= 3
     assert nr.attributes["threshold_hours"] == 2.0  # max(2 h floor, 1 h x 1.5)
@@ -149,7 +149,7 @@ async def test_learns_checkin_interval(hass, freezer):
     freezer.tick(timedelta(hours=3))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get("binary_sensor.lounge_dimmer_not_responding").state == "on"
+    assert hass.states.get("binary_sensor.lounge_dimmer_battery_not_responding").state == "on"
 
     # Reports again -> cleared
     freezer.tick(timedelta(minutes=1))
@@ -157,7 +157,7 @@ async def test_learns_checkin_interval(hass, freezer):
     freezer.tick(timedelta(minutes=5))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get("binary_sensor.lounge_dimmer_not_responding").state == "off"
+    assert hass.states.get("binary_sensor.lounge_dimmer_battery_not_responding").state == "off"
 
 
 async def test_any_integration_z2m_style(hass, freezer):
@@ -188,7 +188,7 @@ async def test_any_integration_z2m_style(hass, freezer):
     await hass.config_entries.options.async_configure(result["flow_id"],
         {"battery_type": "CR2450", "battery_quantity": "1", "chemistry": "auto", "replacement_mode": "default"})
     await hass.async_block_till_done()
-    level = hass.states.get("sensor.hall_sensor_true_battery_level")
+    level = hass.states.get("sensor.hall_sensor_battery_true_level")
     print("z2m level:", level.state, level.attributes["method"], level.attributes["cell_voltage"])
     assert level.attributes["method"] == "voltage"
     assert level.attributes["cell_voltage"] == 2.95
@@ -200,7 +200,7 @@ async def test_any_integration_z2m_style(hass, freezer):
         hass.states.async_set("sensor.hall_sensor_last_seen", dt_util.utcnow().isoformat(), {"device_class": "timestamp"})
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
-    nr = hass.states.get("binary_sensor.hall_sensor_not_responding")
+    nr = hass.states.get("binary_sensor.hall_sensor_battery_not_responding")
     print("z2m nr:", nr.state, dict(nr.attributes))
     assert nr.state == "off" and nr.attributes["learned_gaps"] >= 3
 
@@ -337,7 +337,7 @@ async def test_local_model_memory_and_suggest_link(hass):
     for dev in (a, b):
         await hass.config_entries.flow.async_init(DOMAIN, context={"source": "import"}, data={"device_id": dev.id, "name": dev.name})
     await hass.async_block_till_done()
-    assert hass.states.get("sensor.study_motion_true_battery_level").attributes["battery_type"] is None
+    assert hass.states.get("sensor.study_motion_battery_true_level").attributes["battery_type"] is None
 
     entry_a = next(e for e in hass.config_entries.async_entries(DOMAIN) if e.unique_id == a.id)
     result = await hass.config_entries.options.async_init(entry_a.entry_id)
@@ -349,7 +349,7 @@ async def test_local_model_memory_and_suggest_link(hass):
     await hass.async_block_till_done()
 
     # Device B picks it up straight away, from local memory
-    attrs = hass.states.get("sensor.study_motion_true_battery_level").attributes
+    attrs = hass.states.get("sensor.study_motion_battery_true_level").attributes
     print("B now:", attrs["battery_type"], attrs["battery_quantity"], attrs["battery_type_source"])
     assert attrs["battery_type"] == "AAA" and attrs["battery_quantity"] == 2 and attrs["battery_type_source"] == "local"
 
@@ -427,3 +427,30 @@ async def test_deleting_main_entry_removes_everything(hass):
     # Fresh first run shows the full checklist again
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert result["step_id"] == "user" and result["description_placeholders"]["count"] == "3"
+
+
+async def test_battery_is_its_own_device_linked_to_parent(hass):
+    from homeassistant.helpers import area_registry as ar
+    src_entry = MockConfigEntry(domain="zha"); src_entry.add_to_hass(hass)
+    dreg = dr.async_get(hass)
+    area = ar.async_get(hass).async_create("Lounge")
+    parent = dreg.async_get_or_create(config_entry_id=src_entry.entry_id, identifiers={("zha", "p")}, name="Lounge Dimmer")
+    dreg.async_update_device(parent.id, area_id=area.id)
+    er.async_get(hass).async_get_or_create("sensor", "zha", "p-battery", device_id=parent.id, original_device_class="battery", suggested_object_id="lounge_dimmer_battery_src")
+    hass.states.async_set("sensor.lounge_dimmer_battery_src", "50", {"device_class": "battery", "battery_voltage": 1.3, "battery_size": "AAA", "battery_quantity": 1})
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": [parent.id]})
+    await hass.async_block_till_done()
+
+    battery = dreg.async_get_device(identifiers={(DOMAIN, parent.id)})
+    print("\ndevice:", battery.name, "| via:", dreg.async_get(battery.via_device_id).name, "| area:", battery.area_id)
+    assert battery.name == "Lounge Dimmer Battery"
+    assert battery.via_device_id == parent.id
+    assert battery.area_id == area.id
+    entity_ids = sorted(e.entity_id for e in er.async_entries_for_device(er.async_get(hass), battery.id))
+    print("entities:", entity_ids)
+    assert "sensor.lounge_dimmer_battery_true_level" in entity_ids
+    # Our entry is not attached to the parent device
+    entry = next(e for e in hass.config_entries.async_entries(DOMAIN) if e.unique_id == parent.id)
+    assert entry.entry_id not in dreg.async_get(parent.id).config_entries

@@ -14,7 +14,7 @@ Most battery devices convert voltage to a percentage with a straight line, but r
 - **Battery replacement detection**: Auto, Ask (raises a repair to confirm) or Off, set globally and per device
 - **Not responding** detection that learns each device's normal check-in interval
 - **Discovery**: battery devices from any integration are offered in one checklist, from a single *New battery devices found* card under Discovered
-- Entities are added to the existing device, not a new one
+- Each battery is its own device, connected via the device it powers
 
 ## Works with any integration
 
@@ -39,23 +39,25 @@ Phones and tablets (`mobile_app`) are left out of discovery by default. You can 
 3. Settings → Devices & services → Add integration → **True Battery Levels**
 4. A checklist of every battery device found appears, all ticked. Untick any you don't want and submit. Ticked devices are added on Auto settings, which you can change per device afterwards. Unticked devices go to the Ignored list, where you can restore them
 
-To add more devices later, press **Add service** on the integration's page, or use **Configure → Add devices**. New devices show up as a single *New battery devices found* card under Discovered, which opens the same checklist. They can also be added automatically (see Settings).
+To add more devices later, press **Add device** on the integration's page, or use **Configure → Add devices**. New devices show up as a single *New battery devices found* card under Discovered, which opens the same checklist. They can also be added automatically (see Settings).
 
 ## Removing
 
 Delete the **True Battery Levels** entry (the main one, not a device) to remove the whole integration: every device, the Ignored list and saved model settings. To remove a single device, delete just that device's entry.
 
-## Entities (per device)
+## Devices and entities
+
+Each tracked battery gets its own device, named after the device it powers (for example *Lounge Dimmer Battery*), connected via that device and placed in the same area.
 
 | Entity | Description |
 |---|---|
-| True battery level | Level from voltage and chemistry |
-| Battery voltage | Total battery voltage (diagnostic) |
-| Battery chemistry | Detected or set chemistry (diagnostic) |
-| Battery last replaced | Timestamp (diagnostic) |
-| Battery low | On at or below the low threshold |
+| True level | Level from voltage and chemistry |
+| Voltage | Total battery voltage (diagnostic) |
+| Chemistry | Detected or set chemistry (diagnostic) |
+| Last replaced | Timestamp (diagnostic) |
+| Low | On at or below the low threshold |
 | Not responding | On when the device has been quiet for longer than usual |
-| Battery replaced | Button to record a replacement manually |
+| Replaced | Button to record a replacement manually |
 
 ## How chemistry detection works
 

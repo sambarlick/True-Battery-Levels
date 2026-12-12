@@ -6,9 +6,10 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
 
-from .const import CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_HUB
+from .const import CONF_DEVICE_ID, CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_HUB
 from .hub import Hub
 from .library import DATA_LOCAL, LOCAL_STORE_KEY, async_load_library
 from .tracker import DeviceTracker
@@ -24,6 +25,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.runtime_data = hub
         entry.async_on_unload(entry.add_update_listener(_async_reload))
         return True
+
+    # Earlier versions put entities on the parent device; detach our entry from it
+    dev_reg = dr.async_get(hass)
+    parent = dev_reg.async_get(entry.data[CONF_DEVICE_ID])
+    if parent is not None and entry.entry_id in parent.config_entries:
+        dev_reg.async_update_device(parent.id, remove_config_entry_id=entry.entry_id)
 
     tracker = DeviceTracker(hass, entry)
     await tracker.async_start()

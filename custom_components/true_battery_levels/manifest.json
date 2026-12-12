@@ -9,12 +9,12 @@
     "repairs"
   ],
   "documentation": "https://github.com/sambarlick/True-Battery-Levels",
-  "integration_type": "service",
+  "integration_type": "device",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/sambarlick/True-Battery-Levels/issues",
   "loggers": [
     "custom_components.true_battery_levels"
   ],
   "requirements": [],
-  "version": "0.6.1"
+  "version": "0.7.0"
 }

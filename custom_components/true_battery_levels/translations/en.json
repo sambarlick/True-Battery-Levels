@@ -102,13 +102,13 @@
   "entity": {
     "sensor": {
       "true_battery_level": {
-        "name": "True battery level"
+        "name": "True level"
       },
       "battery_voltage": {
-        "name": "Battery voltage"
+        "name": "Voltage"
       },
       "battery_chemistry": {
-        "name": "Battery chemistry",
+        "name": "Chemistry",
         "state": {
           "alkaline": "Alkaline",
           "lithium": "Lithium 1.5 V",
@@ -119,12 +119,12 @@
         }
       },
       "battery_last_replaced": {
-        "name": "Battery last replaced"
+        "name": "Last replaced"
       }
     },
     "binary_sensor": {
       "battery_low": {
-        "name": "Battery low"
+        "name": "Low"
       },
       "not_responding": {
         "name": "Not responding"
@@ -132,7 +132,7 @@
     },
     "button": {
       "battery_replaced": {
-        "name": "Battery replaced"
+        "name": "Replaced"
       }
     }
   },
