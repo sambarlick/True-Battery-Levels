@@ -33,7 +33,7 @@ from .const import (
     CONF_ENTRY_TYPE,
     CONF_LOW_THRESHOLD,
     CONF_NAME,
-    CONF_PLATFORMS,
+    CONF_EXCLUDED_INTEGRATIONS,
     CONF_REPLACEMENT_MODE,
     CONF_SILENCE_FACTOR,
     DEFAULT_DEVICE_OPTIONS,
@@ -43,7 +43,7 @@ from .const import (
     ENTRY_TYPE_HUB,
     HUB_UNIQUE_ID,
     MODE_DEFAULT,
-    PLATFORM_CHOICES,
+    EXCLUSION_SUGGESTIONS,
     REPLACEMENT_MODES,
 )
 from .hub import get_hub_entry, get_hub_options
@@ -84,9 +84,9 @@ def _device_schema() -> vol.Schema:
 def _hub_schema() -> vol.Schema:
     return vol.Schema(
         {
-            vol.Required(CONF_PLATFORMS): SelectSelector(
+            vol.Optional(CONF_EXCLUDED_INTEGRATIONS): SelectSelector(
                 SelectSelectorConfig(
-                    options=PLATFORM_CHOICES,
+                    options=EXCLUSION_SUGGESTIONS,
                     multiple=True,
                     custom_value=True,
                     mode=SelectSelectorMode.DROPDOWN,
@@ -115,6 +115,7 @@ def _clean_device(user_input: dict[str, Any]) -> dict[str, Any]:
 
 def _clean_hub(user_input: dict[str, Any]) -> dict[str, Any]:
     return {
+        CONF_EXCLUDED_INTEGRATIONS: [],
         **user_input,
         CONF_LOW_THRESHOLD: int(user_input[CONF_LOW_THRESHOLD]),
         CONF_SILENCE_FACTOR: float(user_input[CONF_SILENCE_FACTOR]),
@@ -162,10 +163,10 @@ class TrueBatteryLevelsConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_pick()
 
     async def async_step_pick(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        platforms = get_hub_options(self.hass)[CONF_PLATFORMS]
+        excluded = get_hub_options(self.hass)[CONF_EXCLUDED_INTEGRATIONS]
         candidates = {
             device_id: name
-            for device_id, (name, _src) in candidate_devices(self.hass, platforms).items()
+            for device_id, (name, _src) in candidate_devices(self.hass, excluded).items()
             if not self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, device_id)
         }
         if not candidates:

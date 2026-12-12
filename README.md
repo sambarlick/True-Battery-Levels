@@ -13,19 +13,24 @@ Most battery devices convert voltage to a percentage with a straight line, but r
 - **Battery type and count** from the device (Matter, ZHA quirks), voltage inference, or your own setting
 - **Battery replacement detection**: Auto, Ask (raises a repair to confirm) or Off, set globally and per device
 - **Not responding** detection that learns each device's normal check-in interval
-- **Discovery**: new battery devices appear under *Discovered* on Settings → Devices & services
+- **Discovery**: battery devices from any integration appear under *Discovered* on Settings → Devices & services
 - Entities are added to the existing device, not a new one
 
-## Supported sources
+## Works with any integration
 
-| Integration | Voltage | Notes |
-|---|---|---|
-| ZHA | `battery_voltage` attribute | 0.1 V resolution |
-| Matter | Battery voltage sensor | mV resolution |
-| Z-Wave JS | – | Percentage only: replacement and not-responding detection still work |
-| Others | If a voltage sensor exists on the device | Add the integration in the settings |
+Any device with a battery sensor is offered, whatever the protocol: Zigbee (ZHA, Zigbee2MQTT, deCONZ), Matter, Z-Wave, ESPHome, Bluetooth and others. What it can do depends on what the integration exposes:
 
-Devices without voltage fall back to their own reported percentage. The `method` attribute shows which was used.
+| The device exposes | You get |
+|---|---|
+| Battery voltage (a voltage sensor, or a `battery_voltage`/`voltage` attribute) | True level from the chemistry curve |
+| Battery percentage only | The device's own percentage, plus replacement and not-responding detection |
+| A `last_seen` timestamp sensor (e.g. Zigbee2MQTT, Z-Wave JS) | More reliable not-responding detection |
+
+The `method` attribute on the level sensor shows whether voltage or the device's percentage was used.
+
+Phones and tablets (`mobile_app`) are left out of discovery by default. You can change the exclusion list in the settings, or ignore any device under *Discovered*.
+
+**Zigbee2MQTT:** turn on `last_seen` in Zigbee2MQTT's settings, and enable the voltage entity if it's disabled.
 
 ## Installation
 

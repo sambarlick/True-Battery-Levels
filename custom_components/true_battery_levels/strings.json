@@ -31,12 +31,13 @@
       "hub": {
         "title": "True Battery Levels settings",
         "data": {
-          "platforms": "Integrations to scan for battery devices",
+          "excluded_integrations": "Integrations to leave out of discovery",
           "low_threshold": "Battery low threshold",
           "silence_factor": "Not-responding factor",
           "replacement_mode": "Default replacement detection"
         },
         "data_description": {
+          "excluded_integrations": "Every device with a battery sensor is offered under Discovered, except from these. Phones and tablets (mobile_app) are left out by default.",
           "silence_factor": "A device is flagged once it has been quiet for this many times its longest normal gap."
         }
       },

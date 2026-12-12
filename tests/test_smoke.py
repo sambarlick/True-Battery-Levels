@@ -106,7 +106,7 @@ async def test_ask_mode_and_silence(hass, freezer):
     from homeassistant.helpers import issue_registry as ir
     dev = await _make_device(hass)
     hub = MockConfigEntry(domain=DOMAIN, unique_id="hub", data={"entry_type": "hub"},
-                          options={"platforms": ["zha"], "low_threshold": 15, "silence_factor": 1.5, "replacement_mode": "ask"})
+                          options={"excluded_integrations": ["mobile_app"], "low_threshold": 15, "silence_factor": 1.5, "replacement_mode": "ask"})
     hub.add_to_hass(hass)
     entry = MockConfigEntry(domain=DOMAIN, unique_id=dev.id, data={"entry_type": "device", "device_id": dev.id},
                             options={"battery_type": "auto", "battery_quantity": 0, "chemistry": "alkaline", "replacement_mode": "default"})
@@ -138,7 +138,7 @@ async def test_ask_mode_and_silence(hass, freezer):
 async def test_learns_checkin_interval(hass, freezer):
     dev = await _make_device(hass)
     hub = MockConfigEntry(domain=DOMAIN, unique_id="hub", data={"entry_type": "hub"},
-                          options={"platforms": ["zha"], "low_threshold": 15, "silence_factor": 1.5, "replacement_mode": "auto"})
+                          options={"excluded_integrations": ["mobile_app"], "low_threshold": 15, "silence_factor": 1.5, "replacement_mode": "auto"})
     hub.add_to_hass(hass)
     entry = MockConfigEntry(domain=DOMAIN, unique_id=dev.id, data={"entry_type": "device", "device_id": dev.id},
                             options={"battery_type": "auto", "battery_quantity": 0, "chemistry": "auto", "replacement_mode": "default"})
@@ -172,3 +172,51 @@ async def test_learns_checkin_interval(hass, freezer):
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get("binary_sensor.lounge_dimmer_not_responding").state == "off"
+
+
+async def test_any_integration_z2m_style(hass, freezer):
+    """MQTT device with a mV voltage sensor and a last_seen sensor, plus an excluded phone."""
+    mqtt_entry = MockConfigEntry(domain="mqtt"); mqtt_entry.add_to_hass(hass)
+    reg, dreg = er.async_get(hass), dr.async_get(hass)
+    dev = dreg.async_get_or_create(config_entry_id=mqtt_entry.entry_id, identifiers={("mqtt", "z2m_0xabc")}, name="Hall Sensor")
+    reg.async_get_or_create("sensor", "mqtt", "0xabc_battery", device_id=dev.id, original_device_class="battery", suggested_object_id="hall_sensor_battery")
+    reg.async_get_or_create("sensor", "mqtt", "0xabc_voltage", device_id=dev.id, original_device_class="voltage", suggested_object_id="hall_sensor_voltage")
+    reg.async_get_or_create("sensor", "mqtt", "0xabc_last_seen", device_id=dev.id, original_device_class="timestamp", suggested_object_id="hall_sensor_last_seen")
+    hass.states.async_set("sensor.hall_sensor_battery", "100", {"device_class": "battery"})
+    hass.states.async_set("sensor.hall_sensor_voltage", "2950", {"device_class": "voltage", "unit_of_measurement": "mV"})
+    hass.states.async_set("sensor.hall_sensor_last_seen", dt_util.utcnow().isoformat(), {"device_class": "timestamp"})
+
+    phone_entry = MockConfigEntry(domain="mobile_app"); phone_entry.add_to_hass(hass)
+    phone = dreg.async_get_or_create(config_entry_id=phone_entry.entry_id, identifiers={("mobile_app", "p1")}, name="Phone")
+    reg.async_get_or_create("sensor", "mobile_app", "p1_battery", device_id=phone.id, original_device_class="battery", suggested_object_id="phone_battery")
+    hass.states.async_set("sensor.phone_battery", "80", {"device_class": "battery"})
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    await hass.async_block_till_done()
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=1))
+    await hass.async_block_till_done()
+    names = [f["context"]["title_placeholders"]["name"] for f in hass.config_entries.flow.async_progress_by_handler(DOMAIN)]
+    print("discovered:", names)
+    assert names == ["Hall Sensor"]
+
+    flow = hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]
+    await hass.config_entries.flow.async_configure(flow["flow_id"],
+        {"battery_type": "CR2450", "battery_quantity": 1, "chemistry": "auto", "replacement_mode": "default"})
+    await hass.async_block_till_done()
+    level = hass.states.get("sensor.hall_sensor_true_battery_level")
+    print("z2m level:", level.state, level.attributes["method"], level.attributes["cell_voltage"])
+    assert level.attributes["method"] == "voltage"
+    assert level.attributes["cell_voltage"] == 2.95
+    assert float(level.state) < 100  # device claims 100%
+
+    # last_seen keeps it responsive even when nothing else changes
+    for _ in range(5):
+        freezer.tick(timedelta(hours=3))
+        hass.states.async_set("sensor.hall_sensor_last_seen", dt_util.utcnow().isoformat(), {"device_class": "timestamp"})
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    nr = hass.states.get("binary_sensor.hall_sensor_not_responding")
+    print("z2m nr:", nr.state, dict(nr.attributes))
+    assert nr.state == "off" and nr.attributes["learned_gaps"] >= 3

@@ -8,13 +8,15 @@ from dataclasses import dataclass, field
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, Platform
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from .chemistry import parse_battery_type
 from .const import EXCLUDED_PLATFORMS
 
-ZHA_VOLTAGE_ATTR = "battery_voltage"
-ZHA_SIZE_ATTR = "battery_size"
-ZHA_QUANTITY_ATTR = "battery_quantity"
+# Attributes some integrations put on the battery entity (ZHA uses these)
+VOLTAGE_ATTRS = ("battery_voltage", "voltage")
+SIZE_ATTRS = ("battery_size", "battery_type")
+QUANTITY_ATTRS = ("battery_quantity",)
 
 
 @dataclass
@@ -27,6 +29,7 @@ class DeviceSources:
     voltage_entity: str | None = None
     quantity_entity: str | None = None
     type_entity: str | None = None
+    last_seen_entity: str | None = None
     seen_entities: list[str] = field(default_factory=list)
 
 
@@ -35,13 +38,10 @@ def _device_class(entry: er.RegistryEntry) -> str | None:
 
 
 def find_sources(
-    hass: HomeAssistant, device_id: str, platforms: Iterable[str] | None = None
+    hass: HomeAssistant, device_id: str, excluded: Iterable[str] = ()
 ) -> DeviceSources | None:
-    """Find a device's battery sensor and related entities.
-
-    platforms=None accepts any integration except our own and Battery Notes.
-    """
-    allowed = set(platforms) if platforms is not None else None
+    """Find a device's battery sensor and related entities, from any integration."""
+    skip = EXCLUDED_PLATFORMS | set(excluded)
     entries = er.async_entries_for_device(er.async_get(hass), device_id)
 
     battery = next(
@@ -49,8 +49,7 @@ def find_sources(
             e
             for e in entries
             if e.domain == Platform.SENSOR
-            and e.platform not in EXCLUDED_PLATFORMS
-            and (allowed is None or e.platform in allowed)
+            and e.platform not in skip
             and _device_class(e) == "battery"
         ),
         None,
@@ -68,7 +67,9 @@ def find_sources(
         if e.domain != Platform.SENSOR:
             continue
         key = f"{e.translation_key or ''} {e.entity_id}".lower()
-        if _device_class(e) == "voltage" and src.voltage_entity is None:
+        if _device_class(e) == "timestamp" and "last_seen" in key:
+            src.last_seen_entity = e.entity_id
+        elif _device_class(e) == "voltage" and src.voltage_entity is None:
             src.voltage_entity = e.entity_id
         elif "battery" in key and "quantity" in key:
             src.quantity_entity = e.entity_id
@@ -78,14 +79,14 @@ def find_sources(
 
 
 def candidate_devices(
-    hass: HomeAssistant, platforms: Iterable[str]
+    hass: HomeAssistant, excluded: Iterable[str]
 ) -> dict[str, tuple[str, DeviceSources]]:
-    """Return {device_id: (name, sources)} for battery devices on the given platforms."""
+    """Return {device_id: (name, sources)} for every battery device not excluded."""
     found: dict[str, tuple[str, DeviceSources]] = {}
     for device in dr.async_get(hass).devices.values():
         if device.disabled_by:
             continue
-        src = find_sources(hass, device.id, platforms)
+        src = find_sources(hass, device.id, excluded)
         if src:
             found[device.id] = (device.name_by_user or device.name or device.id, src)
     return found
@@ -117,8 +118,21 @@ def read_voltage(hass: HomeAssistant, src: DeviceSources) -> float | None:
     state = hass.states.get(src.battery_entity)
     if state is None:
         return None
-    volts = _number(state.attributes.get(ZHA_VOLTAGE_ATTR))
-    return volts if volts and volts > 0 else None
+    for attr in VOLTAGE_ATTRS:
+        volts = _number(state.attributes.get(attr))
+        if volts and volts > 0:
+            return volts / 1000 if volts > 20 else volts
+    return None
+
+
+def read_last_seen(hass: HomeAssistant, src: DeviceSources):
+    """Device's own last-seen time, if the integration exposes one."""
+    if not src.last_seen_entity:
+        return None
+    state = hass.states.get(src.last_seen_entity)
+    if not _usable(state):
+        return None
+    return dt_util.parse_datetime(state.state)
 
 
 def read_percent(hass: HomeAssistant, src: DeviceSources) -> float | None:
@@ -134,9 +148,11 @@ def read_reported(hass: HomeAssistant, src: DeviceSources) -> tuple[str | None, 
 
     state = hass.states.get(src.battery_entity)
     if state is not None:
-        btype = parse_battery_type(state.attributes.get(ZHA_SIZE_ATTR))
-        q = _number(state.attributes.get(ZHA_QUANTITY_ATTR))
-        qty = int(q) if q else None
+        for attr in SIZE_ATTRS:
+            btype = btype or parse_battery_type(state.attributes.get(attr))
+        for attr in QUANTITY_ATTRS:
+            if q := _number(state.attributes.get(attr)):
+                qty = int(q)
 
     if src.quantity_entity:
         q_state = hass.states.get(src.quantity_entity)

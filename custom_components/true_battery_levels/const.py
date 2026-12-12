@@ -23,7 +23,7 @@ CONF_CHEMISTRY = "chemistry"
 CONF_REPLACEMENT_MODE = "replacement_mode"
 
 # Hub options
-CONF_PLATFORMS = "platforms"
+CONF_EXCLUDED_INTEGRATIONS = "excluded_integrations"
 CONF_LOW_THRESHOLD = "low_threshold"
 CONF_SILENCE_FACTOR = "silence_factor"
 
@@ -35,11 +35,12 @@ MODE_ASK = "ask"
 MODE_OFF = "off"
 REPLACEMENT_MODES = [MODE_AUTO, MODE_ASK, MODE_OFF]
 
-DEFAULT_PLATFORMS = ["zha", "matter", "zwave_js"]
-PLATFORM_CHOICES = ["zha", "matter", "zwave_js", "deconz", "mqtt", "esphome", "homekit_controller"]
+# Integrations not offered under Discovered by default (phones, tablets, watches)
+DEFAULT_EXCLUDED_INTEGRATIONS = ["mobile_app"]
+EXCLUSION_SUGGESTIONS = ["mobile_app", "system_bridge", "hass_agent", "roborock", "reolink"]
 
 DEFAULT_HUB_OPTIONS = {
-    CONF_PLATFORMS: DEFAULT_PLATFORMS,
+    CONF_EXCLUDED_INTEGRATIONS: DEFAULT_EXCLUDED_INTEGRATIONS,
     CONF_LOW_THRESHOLD: 15,
     CONF_SILENCE_FACTOR: 1.5,
     CONF_REPLACEMENT_MODE: MODE_AUTO,

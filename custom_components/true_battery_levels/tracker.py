@@ -68,6 +68,7 @@ from .hub import get_hub_options
 from .source import (
     DeviceSources,
     find_sources,
+    read_last_seen,
     read_percent,
     read_reported,
     read_voltage,
@@ -260,6 +261,10 @@ class DeviceTracker:
                 continue  # restored or written at startup, not a real report
             if latest is None or reported > latest:
                 latest = reported
+        # The integration's own last-seen time is the most reliable signal
+        device_seen = read_last_seen(self.hass, self.source)
+        if device_seen and (latest is None or device_seen > latest):
+            latest = device_seen
         if latest:
             self._mark_seen(latest)
 

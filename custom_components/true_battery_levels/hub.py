@@ -15,7 +15,7 @@ from .const import (
     CONF_DEVICE_ID,
     CONF_ENTRY_TYPE,
     CONF_NAME,
-    CONF_PLATFORMS,
+    CONF_EXCLUDED_INTEGRATIONS,
     DEFAULT_HUB_OPTIONS,
     DOMAIN,
     ENTRY_TYPE_HUB,
@@ -82,8 +82,8 @@ class Hub:
     @callback
     def _scan(self, _now: datetime | None = None) -> None:
         self._scan_unsub = None
-        platforms = get_hub_options(self.hass)[CONF_PLATFORMS]
-        for device_id, (name, _src) in candidate_devices(self.hass, platforms).items():
+        excluded = get_hub_options(self.hass)[CONF_EXCLUDED_INTEGRATIONS]
+        for device_id, (name, _src) in candidate_devices(self.hass, excluded).items():
             if self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, device_id):
                 continue  # already added or ignored
             discovery_flow.async_create_flow(
