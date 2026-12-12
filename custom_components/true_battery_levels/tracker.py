@@ -14,7 +14,7 @@ from homeassistant.helpers import (
     entity_registry as er,
     issue_registry as ir,
 )
-from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
@@ -65,7 +65,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .hub import get_hub_options
-from .library import type_sources
+from .library import SIGNAL_LIBRARY_UPDATED, type_sources
 from .source import (
     DeviceSources,
     find_sources,
@@ -143,6 +143,9 @@ class DeviceTracker:
             )
         )
         self._unsubs.append(async_at_started(self.hass, self._handle_started))
+        self._unsubs.append(
+            async_dispatcher_connect(self.hass, SIGNAL_LIBRARY_UPDATED, self._update)
+        )
 
         self._refresh_sources()
         self._recalculate()

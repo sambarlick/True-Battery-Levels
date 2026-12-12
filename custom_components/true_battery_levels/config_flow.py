@@ -27,6 +27,7 @@ from homeassistant.helpers.selector import (
 
 from .chemistry import BATTERY_TYPES, USER_CHEMISTRIES
 from .detection import CHEMISTRY_LABELS, Detection, async_detect
+from .library import get_local_library
 from .const import (
     AUTO,
     CONF_AUTO_ADD,
@@ -69,9 +70,12 @@ def _select(options: list[SelectOptionDict]) -> SelectSelector:
     return SelectSelector(SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN))
 
 
+CONF_APPLY_TO_MODEL = "apply_to_model"
+
+
 def _device_schema(det: Detection, global_mode: str) -> vol.Schema:
     """Device form; each Auto choice shows what auto-detection found."""
-    return vol.Schema(
+    schema = vol.Schema(
         {
             vol.Required(CONF_BATTERY_TYPE): _select(
                 [SelectOptionDict(value=AUTO, label=det.type_label)]
@@ -91,6 +95,36 @@ def _device_schema(det: Detection, global_mode: str) -> vol.Schema:
             ),
         }
     )
+    if det.manufacturer and det.model:
+        schema = schema.extend({vol.Optional(CONF_APPLY_TO_MODEL, default=True): BooleanSelector()})
+    return schema
+
+
+async def _async_save_model(hass: HomeAssistant, det: Detection, user_input: dict[str, Any]) -> None:
+    """Remember a hand-set battery for every device of the same model (local only)."""
+    if not user_input.get(CONF_APPLY_TO_MODEL) or not (det.manufacturer and det.model):
+        return
+    btype = user_input.get(CONF_BATTERY_TYPE)
+    qty = user_input.get(CONF_BATTERY_QUANTITY)
+    btype = None if btype in (None, AUTO) else btype
+    qty = None if qty in (None, AUTO) else int(qty)
+    if btype is None and qty is None:
+        return
+    if btype is None and det.res:
+        btype = det.res.battery_type  # keep the detected type alongside a hand-set count
+    if local := get_local_library(hass):
+        await local.async_save_model(det.manufacturer, det.model, btype, qty)
+
+
+def _placeholders(det: Detection, options: dict[str, Any]) -> dict[str, str]:
+    """Summary plus a suggestion link when a type is known that isn't in the bundled library."""
+    res = det.res
+    btype = options.get(CONF_BATTERY_TYPE)
+    btype = btype if btype and btype != AUTO else (res.battery_type if res else None)
+    qty = int(options.get(CONF_BATTERY_QUANTITY) or 0) or (res.quantity if res else None)
+    in_library = res is not None and res.type_source == "library"
+    link = "" if in_library else det.suggest_link(btype, qty)
+    return {"detected": det.summary(), "suggest": f"\n\n{link}" if link else ""}
 
 
 def _form_values(options: dict[str, Any]) -> dict[str, Any]:
@@ -142,7 +176,8 @@ def _new_candidates(hass: HomeAssistant) -> dict[str, str]:
 
 def _clean_device(user_input: dict[str, Any]) -> dict[str, Any]:
     qty = user_input[CONF_BATTERY_QUANTITY]
-    return {**user_input, CONF_BATTERY_QUANTITY: 0 if qty == AUTO else int(qty)}
+    cleaned = {k: v for k, v in user_input.items() if k != CONF_APPLY_TO_MODEL}
+    return {**cleaned, CONF_BATTERY_QUANTITY: 0 if qty == AUTO else int(qty)}
 
 
 def _clean_hub(user_input: dict[str, Any]) -> dict[str, Any]:
@@ -224,16 +259,17 @@ class TrueBatteryLevelsConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is not None:
-            return self._create_device_entry(_clean_device(user_input))
         det = await async_detect(self.hass, self._device_id)
+        if user_input is not None:
+            await _async_save_model(self.hass, det, user_input)
+            return self._create_device_entry(_clean_device(user_input))
         global_mode = get_hub_options(self.hass)[CONF_REPLACEMENT_MODE]
         return self.async_show_form(
             step_id="confirm",
             data_schema=self.add_suggested_values_to_schema(
                 _device_schema(det, global_mode), _form_values({})
             ),
-            description_placeholders={"name": self._name or "", "detected": det.summary()},
+            description_placeholders={"name": self._name or "", **_placeholders(det, {})},
         )
 
     @staticmethod
@@ -293,8 +329,6 @@ class TrueBatteryLevelsOptionsFlow(OptionsFlow):
         )
 
     async def async_step_device(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is not None:
-            return self.async_create_entry(data=_clean_device(user_input))
         tracker = getattr(self.config_entry, "runtime_data", None)
         stored = (
             (tracker.data.get("chemistry"), tracker.data.get("chemistry_source"))
@@ -302,11 +336,14 @@ class TrueBatteryLevelsOptionsFlow(OptionsFlow):
             else (None, None)
         )
         det = await async_detect(self.hass, self.config_entry.data[CONF_DEVICE_ID], stored)
+        if user_input is not None:
+            await _async_save_model(self.hass, det, user_input)
+            return self.async_create_entry(data=_clean_device(user_input))
         global_mode = get_hub_options(self.hass)[CONF_REPLACEMENT_MODE]
         return self.async_show_form(
             step_id="device",
             data_schema=self.add_suggested_values_to_schema(
                 _device_schema(det, global_mode), _form_values(self.config_entry.options)
             ),
-            description_placeholders={"detected": det.summary()},
+            description_placeholders=_placeholders(det, dict(self.config_entry.options)),
         )

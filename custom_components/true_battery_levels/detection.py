@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from urllib.parse import quote, urlencode
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.loader import async_get_loaded_integration
 
 from .chemistry import (
@@ -43,7 +45,11 @@ SOURCE_LABELS = {
     "cell": "fixed by cell type",
     "battery_notes": "from Battery Notes",
     "library": "from the device library",
+    "local": "from your saved model settings",
 }
+
+
+REPO_ISSUES = "https://github.com/sambarlick/True-Battery-Levels/issues/new"
 
 
 @dataclass
@@ -51,6 +57,9 @@ class Detection:
     """Auto-detection result for one device, ignoring any user overrides."""
 
     integration: str | None = None
+    manufacturer: str | None = None
+    model: str | None = None
+    model_id: str | None = None
     voltage: float | None = None
     percent: float | None = None
     res: Resolution | None = None
@@ -85,6 +94,24 @@ class Detection:
         if self.res and self.res.cell == CELL_1V5:
             return "Auto: unknown until the next battery swap"
         return "Auto: not detected"
+
+    def suggest_link(self, battery_type: str | None, quantity: int | None) -> str:
+        """Markdown link to a pre-filled GitHub issue suggesting this device for the library."""
+        if not (self.manufacturer and self.model and battery_type):
+            return ""
+        lines = [
+            f"Manufacturer: {self.manufacturer}",
+            f"Model: {self.model}",
+            f"Model ID: {self.model_id or '-'}",
+            f"Battery type: {battery_type}",
+            f"Battery quantity: {quantity or '-'}",
+            f"Integration: {self.integration or '-'}",
+        ]
+        query = urlencode(
+            {"title": f"Library: {self.manufacturer} {self.model}", "body": "\n".join(lines)},
+            quote_via=quote,
+        )
+        return f"[Suggest this device for the library]({REPO_ISSUES}?{query}) (opens GitHub; you review it before submitting)"
 
     # ----- summary shown above the form ------------------------------------
 
@@ -145,6 +172,8 @@ def detect(
         det.integration = async_get_loaded_integration(hass, src.platform).name
     except Exception:  # noqa: BLE001 - name is cosmetic
         det.integration = src.platform
+    if device := dr.async_get(hass).async_get(device_id):
+        det.manufacturer, det.model, det.model_id = device.manufacturer, device.model, device.model_id
     det.voltage = read_voltage(hass, src)
     det.percent = read_percent(hass, src)
     det.res = resolve_battery(det.voltage, type_sources(hass, src))

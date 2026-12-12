@@ -10,16 +10,18 @@
       },
       "confirm": {
         "title": "{name}",
-        "description": "{detected}\n\nEach Auto choice shows what was detected. Change any you know better.",
+        "description": "{detected}\n\nEach Auto choice shows what was detected. Change any you know better.{suggest}",
         "data": {
           "battery_type": "Battery type",
           "battery_quantity": "Number of batteries",
           "chemistry": "Chemistry",
-          "replacement_mode": "Battery replacement detection"
+          "replacement_mode": "Battery replacement detection",
+          "apply_to_model": "Use this battery for every device of this model"
         },
         "data_description": {
           "chemistry": "Only used for 1.5 V cells. Coin cells and CR123A are always lithium.",
-          "replacement_mode": "What to do when a voltage jump suggests a new battery."
+          "replacement_mode": "What to do when a voltage jump suggests a new battery.",
+          "apply_to_model": "Saved on this system only. Other devices of the same manufacturer and model left on Auto will use it."
         }
       }
     },
@@ -47,12 +49,16 @@
       },
       "device": {
         "title": "Battery settings",
-        "description": "{detected}\n\nEach Auto choice shows what was detected.",
+        "description": "{detected}\n\nEach Auto choice shows what was detected. Change any you know better.{suggest}",
         "data": {
           "battery_type": "Battery type",
           "battery_quantity": "Number of batteries",
           "chemistry": "Chemistry",
-          "replacement_mode": "Battery replacement detection"
+          "replacement_mode": "Battery replacement detection",
+          "apply_to_model": "Use this battery for every device of this model"
+        },
+        "data_description": {
+          "apply_to_model": "Saved on this system only. Other devices of the same manufacturer and model left on Auto will use it."
         }
       },
       "init": {

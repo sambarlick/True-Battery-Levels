@@ -330,3 +330,51 @@ async def test_library_and_battery_notes(hass):
     det = await async_detect(hass, unknown.id)
     print("NOTES:", det.type_label, "|", det.quantity_label)
     assert det.res.battery_type == "AAA" and det.res.quantity == 2 and det.res.type_source == "battery_notes"
+
+
+async def test_local_model_memory_and_suggest_link(hass):
+    src_entry = MockConfigEntry(domain="zha"); src_entry.add_to_hass(hass)
+    reg, dreg = er.async_get(hass), dr.async_get(hass)
+
+    def add(ident, name):
+        dev = dreg.async_get_or_create(config_entry_id=src_entry.entry_id, identifiers={("zha", ident)},
+                                       name=name, manufacturer="Acme", model="Motion One")
+        reg.async_get_or_create("sensor", "zha", f"{ident}-battery", device_id=dev.id,
+                                original_device_class="battery", suggested_object_id=f"{ident}_battery")
+        hass.states.async_set(f"sensor.{ident}_battery", "100", {"device_class": "battery", "battery_voltage": 2.6})
+        return dev
+
+    a, b = add("a", "Hall Motion"), add("b", "Study Motion")
+    hub = MockConfigEntry(domain=DOMAIN, unique_id="hub", data={"entry_type": "hub"}, options={})
+    hub.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(hub.entry_id)
+    await hass.async_block_till_done()
+
+    # Add device B on Auto first: type unknown (2.6 V is ambiguous)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "import"}, data={"device_id": b.id, "name": "Study Motion"})
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.study_motion_true_battery_level").attributes["battery_type"] is None
+
+    # Add device A by hand with 2 x AAA, saved for the model
+    flow = next(f for f in hass.config_entries.flow.async_progress_by_handler(DOMAIN) if f["context"].get("unique_id") == a.id)
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"])
+    print("suggest:", result["description_placeholders"]["suggest"][:120])
+    assert "apply_to_model" in result["data_schema"].schema
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {
+        "battery_type": "AAA", "battery_quantity": "2", "chemistry": "alkaline",
+        "replacement_mode": "default", "apply_to_model": True})
+    assert result["type"] == "create_entry"
+    assert "apply_to_model" not in result["result"].options
+    await hass.async_block_till_done()
+
+    # Device B picks it up straight away, from local memory
+    attrs = hass.states.get("sensor.study_motion_true_battery_level").attributes
+    print("B now:", attrs["battery_type"], attrs["battery_quantity"], attrs["battery_type_source"])
+    assert attrs["battery_type"] == "AAA" and attrs["battery_quantity"] == 2 and attrs["battery_type_source"] == "local"
+
+    # Options form for A shows the suggestion link with the saved type
+    entry = next(e for e in hass.config_entries.async_entries(DOMAIN) if e.unique_id == a.id)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    link = result["description_placeholders"]["suggest"]
+    print("link:", link[:160])
+    assert "issues/new?title=Library%3A%20Acme%20Motion%20One" in link and "AAA" in link

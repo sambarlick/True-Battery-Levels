@@ -10,6 +10,8 @@ from typing import Any
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.storage import Store
 
 from .chemistry import parse_battery_type
 from .const import DOMAIN
@@ -17,6 +19,9 @@ from .source import DeviceSources, read_reported
 
 LIBRARY_FILE = Path(__file__).parent / "library" / "devices.json"
 DATA_LIBRARY = f"{DOMAIN}_library"
+DATA_LOCAL = f"{DOMAIN}_local_library"
+LOCAL_STORE_KEY = f"{DOMAIN}.local_library"
+SIGNAL_LIBRARY_UPDATED = f"{DOMAIN}_library_updated"
 
 TypeSource = tuple[str | None, int | None, str]
 
@@ -81,7 +86,7 @@ class Library:
 
         best = max(specificity(e) for e in entries)
         results = {
-            (e["battery_type"], e.get("battery_quantity", 1))
+            (e["battery_type"], e.get("battery_quantity"))
             for e in entries if specificity(e) == best
         }
         if len(results) != 1:
@@ -96,20 +101,76 @@ def _load_devices() -> list[dict[str, Any]]:
         return json.load(handle)["devices"]
 
 
+class LocalLibrary:
+    """Battery types you've saved per model. Stored on this system only."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+        self._store: Store[dict[str, Any]] = Store(hass, 1, LOCAL_STORE_KEY)
+        self.entries: list[dict[str, Any]] = []
+        self.library = Library([])
+
+    async def async_load(self) -> None:
+        data = await self._store.async_load() or {}
+        self.entries = data.get("devices", [])
+        self.library = Library(self.entries)
+
+    async def async_save_model(
+        self, manufacturer: str, model: str, battery_type: str | None, quantity: int | None
+    ) -> None:
+        """Save (or replace) the battery for a manufacturer and model."""
+        key = (manufacturer.casefold(), model.casefold())
+        self.entries = [
+            e for e in self.entries
+            if (e["manufacturer"].casefold(), e["model"].casefold()) != key
+        ]
+        entry: dict[str, Any] = {"manufacturer": manufacturer, "model": model}
+        if battery_type:
+            entry["battery_type"] = battery_type
+        if quantity:
+            entry["battery_quantity"] = quantity
+        if "battery_type" in entry:
+            self.entries.append(entry)
+        self.library = Library(self.entries)
+        await self._store.async_save({"devices": self.entries})
+        async_dispatcher_send(self.hass, SIGNAL_LIBRARY_UPDATED)
+
+
 async def async_load_library(hass: HomeAssistant) -> Library:
-    """Load the bundled library once per Home Assistant run."""
+    """Load the bundled and local libraries once per Home Assistant run."""
     if (library := hass.data.get(DATA_LIBRARY)) is None:
         library = Library(await hass.async_add_executor_job(_load_devices))
         hass.data[DATA_LIBRARY] = library
+    if DATA_LOCAL not in hass.data:
+        local = LocalLibrary(hass)
+        await local.async_load()
+        hass.data[DATA_LOCAL] = local
     return library
 
 
-def library_lookup(hass: HomeAssistant, device_id: str) -> tuple[str | None, int | None] | None:
-    library: Library | None = hass.data.get(DATA_LIBRARY)
+def get_local_library(hass: HomeAssistant) -> LocalLibrary | None:
+    return hass.data.get(DATA_LOCAL)
+
+
+def device_model(hass: HomeAssistant, device_id: str) -> tuple[str | None, str | None]:
+    device = dr.async_get(hass).async_get(device_id)
+    return (device.manufacturer, device.model) if device else (None, None)
+
+
+def _lookup(library: Library | None, hass: HomeAssistant, device_id: str):
     device = dr.async_get(hass).async_get(device_id)
     if library is None or device is None:
         return None
     return library.lookup(device.manufacturer, device.model, device.model_id, device.hw_version)
+
+
+def library_lookup(hass: HomeAssistant, device_id: str) -> tuple[str | None, int | None] | None:
+    return _lookup(hass.data.get(DATA_LIBRARY), hass, device_id)
+
+
+def local_lookup(hass: HomeAssistant, device_id: str) -> tuple[str | None, int | None] | None:
+    local = get_local_library(hass)
+    return _lookup(local.library if local else None, hass, device_id)
 
 
 def read_battery_notes(hass: HomeAssistant, src: DeviceSources) -> tuple[str | None, int | None]:
@@ -133,6 +194,8 @@ def read_battery_notes(hass: HomeAssistant, src: DeviceSources) -> tuple[str | N
 def type_sources(hass: HomeAssistant, src: DeviceSources) -> list[TypeSource]:
     """Every known battery type source for a device, most trusted first."""
     sources: list[TypeSource] = []
+    if found := local_lookup(hass, src.device_id):
+        sources.append((found[0], found[1], "local"))
     reported_type, reported_qty = read_reported(hass, src)
     sources.append((reported_type, reported_qty, "device"))
     notes_type, notes_qty = read_battery_notes(hass, src)

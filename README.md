@@ -64,12 +64,17 @@ To add a device manually, add the integration again and pick it from the list.
 In order of priority:
 
 1. Your own setting on the device
-2. The device itself (Matter devices, and ZHA devices with a quirk that reports it)
-3. Battery Notes' battery type entities, if you happen to have it installed (optional, never required)
-4. The bundled device library, matched on manufacturer and model
-5. Voltage, which tells the cell class (1.5 V or 3 V lithium) but not the exact size
+2. Your saved model settings: when you set a battery by hand, you can save it for every device of the same manufacturer and model (stored on your system only)
+3. The device itself (Matter devices, and ZHA devices with a quirk that reports it)
+4. Battery Notes' battery type entities, if you happen to have it installed (optional, never required)
+5. The bundled device library, matched on manufacturer and model
+6. Voltage, which tells the cell class (1.5 V or 3 V lithium) but not the exact size
 
 If the count doesn't fit the voltage (two cells wired in parallel, for example), the series count is worked out from the voltage for the level calculation.
+
+## Growing the device library
+
+When a device's battery isn't in the bundled library, its settings page shows a **Suggest this device for the library** link. It opens a pre-filled GitHub issue with the manufacturer, model and battery. Nothing is sent automatically: you review it and submit it yourself.
 
 ## Limitations
 
