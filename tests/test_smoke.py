@@ -33,6 +33,8 @@ async def test_full_flow(hass, freezer):
 
     # Main entry
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["step_id"] == "user"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": []})
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
@@ -192,6 +194,7 @@ async def test_any_integration_z2m_style(hass, freezer):
     hass.states.async_set("sensor.phone_battery", "80", {"device_class": "battery"})
 
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": []})
     await hass.async_block_till_done()
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
     await hass.async_block_till_done()
@@ -250,6 +253,7 @@ async def test_bulk_add_and_auto_add(hass):
         ids.append(dev.id)
 
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": []})
     hub = result["result"]
     await hass.async_block_till_done()
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
@@ -378,3 +382,39 @@ async def test_local_model_memory_and_suggest_link(hass):
     link = result["description_placeholders"]["suggest"]
     print("link:", link[:160])
     assert "issues/new?title=Library%3A%20Acme%20Motion%20One" in link and "AAA" in link
+
+
+
+async def test_setup_and_add_button_show_checklist(hass):
+    src_entry = MockConfigEntry(domain="zha"); src_entry.add_to_hass(hass)
+    reg, dreg = er.async_get(hass), dr.async_get(hass)
+    ids = []
+    for i, name in enumerate(["Door A", "Door B", "Door C"]):
+        dev = dreg.async_get_or_create(config_entry_id=src_entry.entry_id, identifiers={("zha", f"c{i}")}, name=name)
+        reg.async_get_or_create("sensor", "zha", f"c{i}-battery", device_id=dev.id, original_device_class="battery", suggested_object_id=f"c{i}_battery")
+        hass.states.async_set(f"sensor.c{i}_battery", "50", {"device_class": "battery"})
+        ids.append(dev.id)
+
+    # First setup: checklist straight away, all ticked by default
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["step_id"] == "user" and result["description_placeholders"]["count"] == "3"
+    default = next(k for k in result["data_schema"].schema if k == "devices").default()
+    assert sorted(default) == sorted(ids)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": ids[:2]})
+    assert result["type"] == "create_entry" and result["result"].data["entry_type"] == "hub"
+    await hass.async_block_till_done()
+    devices = sorted(e.title for e in hass.config_entries.async_entries(DOMAIN) if e.data.get("entry_type") == "device")
+    print("\nafter setup:", devices)
+    assert devices == ["Door A", "Door B"]
+
+    # Add button with the hub in place: checklist of what's left
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["step_id"] == "user" and result["description_placeholders"]["count"] == "1"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"devices": [ids[2]]})
+    assert result["type"] == "abort" and result["reason"] == "devices_added"
+    await hass.async_block_till_done()
+    assert len([e for e in hass.config_entries.async_entries(DOMAIN) if e.data.get("entry_type") == "device"]) == 3
+
+    # Nothing left
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["reason"] == "no_devices"

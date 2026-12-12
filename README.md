@@ -37,9 +37,9 @@ Phones and tablets (`mobile_app`) are left out of discovery by default. You can 
 1. HACS → three dots → Custom repositories → add this repository as an *Integration*
 2. Install **True Battery Levels** and restart Home Assistant
 3. Settings → Devices & services → Add integration → **True Battery Levels**
-4. Battery devices then appear under *Discovered*. Select **Add** to confirm the detected battery, or **Ignore**
+4. A checklist of every battery device found appears, all ticked. Untick any you don't want and submit. Devices are added on Auto settings, which you can change per device afterwards
 
-To add a device manually, add the integration again and pick it from the list.
+To add more devices later, press **Add service** on the integration's page, or use **Configure → Add devices**. New devices also appear under *Discovered*, or can be added automatically (see Settings).
 
 ## Entities (per device)
 
