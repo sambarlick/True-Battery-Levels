@@ -320,3 +320,67 @@ async def test_migrates_old_per_device_entries(hass):
     assert hub.options["devices"][a.id]["chemistry"] == "nimh"
     assert hub.options["ignored"] == [b.id]
     assert hass.states.get("sensor.door_a_battery_true_level") is not None
+
+
+# ----------------------------------------------------------------------------- disabled devices
+
+
+async def _go_silent(hass, freezer, d):
+    attrs = {"battery_voltage": 1.2, "battery_size": "AAA", "battery_quantity": 1}
+    for _ in range(6):
+        freezer.tick(timedelta(hours=1))
+        hass.states.async_set("sensor.l_src_battery", "49", {"device_class": "battery", **attrs})
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    freezer.tick(timedelta(hours=3))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"silent_{d.id}") is not None
+
+
+async def test_disabled_device_clears_not_responding(hass, freezer):
+    d = make_device(hass, "l", "Lounge Dimmer", attrs={"battery_voltage": 1.2})
+    await setup_hub(hass, [d])
+    await _go_silent(hass, freezer, d)
+    dr.async_get(hass).async_update_device(d.id, disabled_by=dr.DeviceEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"silent_{d.id}") is None
+    # Stays cleared on later checks
+    freezer.tick(timedelta(hours=30))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"silent_{d.id}") is None
+
+
+async def test_disabled_battery_monitor_clears_not_responding(hass, freezer):
+    d = make_device(hass, "l", "Lounge Dimmer", attrs={"battery_voltage": 1.2})
+    await setup_hub(hass, [d])
+    await _go_silent(hass, freezer, d)
+    monitor = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, d.id)})
+    dr.async_get(hass).async_update_device(monitor.id, disabled_by=dr.DeviceEntryDisabler.USER)
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(minutes=5))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"silent_{d.id}") is None
+
+
+async def test_old_repair_cleared_at_start_for_disabled_device(hass):
+    d = make_device(hass, "l", "Lounge Dimmer")
+    dr.async_get(hass).async_update_device(d.id, disabled_by=dr.DeviceEntryDisabler.USER)
+    ir.async_create_issue(hass, DOMAIN, f"silent_{d.id}", is_fixable=False,
+                          severity=ir.IssueSeverity.WARNING, translation_key="device_silent",
+                          translation_placeholders={"name": "Lounge Dimmer"})
+    await setup_hub(hass, [d])
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"silent_{d.id}") is None
+
+
+async def test_removed_device_repairs_cleared(hass):
+    a = make_device(hass, "a", "Door A")
+    for issue_id in ("silent_gone123", "replaced_gone123_1700000000"):
+        ir.async_create_issue(hass, DOMAIN, issue_id, is_fixable=False,
+                              severity=ir.IssueSeverity.WARNING, translation_key="device_silent",
+                              translation_placeholders={"name": "Gone"})
+    await setup_hub(hass, [a])
+    ours = [i for (dom, i) in ir.async_get(hass).issues if dom == DOMAIN]
+    assert "silent_gone123" not in ours and "replaced_gone123_1700000000" not in ours

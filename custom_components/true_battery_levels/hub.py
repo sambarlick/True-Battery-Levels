@@ -11,7 +11,11 @@ from homeassistant.config_entries import (
     ConfigEntry,
 )
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
-from homeassistant.helpers import discovery_flow, entity_registry as er
+from homeassistant.helpers import (
+    discovery_flow,
+    entity_registry as er,
+    issue_registry as ir,
+)
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.start import async_at_started
 
@@ -36,6 +40,22 @@ def get_hub_entry(hass: HomeAssistant) -> ConfigEntry | None:
         if entry.source != SOURCE_IGNORE and entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_HUB:
             return entry
     return None
+
+
+ISSUE_PREFIXES = ("silent_", "replaced_")
+
+
+@callback
+def delete_stale_issues(hass: HomeAssistant, keep: set[str]) -> None:
+    """Delete repairs for battery devices that are no longer tracked."""
+    for domain, issue_id in list(ir.async_get(hass).issues):
+        if domain != DOMAIN:
+            continue
+        for prefix in ISSUE_PREFIXES:
+            if issue_id.startswith(prefix):
+                device_id = issue_id[len(prefix):].split("_", 1)[0]
+                if device_id not in keep:
+                    ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 @callback
@@ -95,6 +115,7 @@ class Manager:
     async def async_start(self) -> None:
         from .tracker import DeviceTracker  # avoid import cycle
 
+        delete_stale_issues(self.hass, set(self.entry.options.get(CONF_DEVICES, {})))
         for device_id in self.entry.options.get(CONF_DEVICES, {}):
             tracker = DeviceTracker(self.hass, self.entry, device_id)
             await tracker.async_start()

@@ -124,6 +124,7 @@ class DeviceTracker:
         self.method: str | None = None
         self.low = False
         self.silent = False
+        self._silence_checked = False  # first check also clears a repair left from before
         self.silence_threshold: timedelta = DEFAULT_SILENT
 
     # ----- lifecycle -------------------------------------------------------
@@ -140,6 +141,11 @@ class DeviceTracker:
         self._unsubs.append(
             self.hass.bus.async_listen(
                 er.EVENT_ENTITY_REGISTRY_UPDATED, self._handle_registry_update
+            )
+        )
+        self._unsubs.append(
+            self.hass.bus.async_listen(
+                dr.EVENT_DEVICE_REGISTRY_UPDATED, self._handle_device_registry_update
             )
         )
         self._unsubs.append(async_at_started(self.hass, self._handle_started))
@@ -217,6 +223,36 @@ class DeviceTracker:
         entry = er.async_get(self.hass).async_get(entity_id)
         if entry and entry.device_id == self.device_id and entry.platform != DOMAIN:
             self._refresh_sources()
+
+    @callback
+    def _handle_device_registry_update(self, event: Event) -> None:
+        """Re-check straight away when the device or its battery monitor changes."""
+        device_id = event.data.get("device_id")
+        monitor = dr.async_get(self.hass).async_get_device(identifiers={(DOMAIN, self.device_id)})
+        if device_id == self.device_id or (monitor and device_id == monitor.id):
+            self._update()
+
+    @callback
+    def _is_disabled(self) -> bool:
+        """True when the device, its battery monitor or the readings it needs are off or gone."""
+        dev_reg = dr.async_get(self.hass)
+        device = dev_reg.async_get(self.device_id)
+        if device is None or device.disabled_by:
+            return True
+        monitor = dev_reg.async_get_device(identifiers={(DOMAIN, self.device_id)})
+        if monitor is not None and monitor.disabled_by:
+            return True
+        if self.source is None:
+            return True  # no enabled battery sensor left to watch
+        ent_reg = er.async_get(self.hass)
+        battery = ent_reg.async_get(self.source.battery_entity)
+        if battery is None or battery.disabled_by:
+            return True
+        not_responding = ent_reg.async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{self.device_id}_not_responding"
+        )
+        entry = ent_reg.async_get(not_responding) if not_responding else None
+        return bool(entry and entry.disabled_by)
 
     # ----- event handlers --------------------------------------------------
 
@@ -299,10 +335,14 @@ class DeviceTracker:
         else:
             self.silence_threshold = DEFAULT_SILENT
 
-        reference = _parse(self.data["last_seen"]) or self._started
-        silent = dt_util.utcnow() - reference > self.silence_threshold
-        if silent == self.silent:
+        if self._is_disabled():
+            silent = False  # never warn about a device that is switched off or removed
+        else:
+            reference = _parse(self.data["last_seen"]) or self._started
+            silent = dt_util.utcnow() - reference > self.silence_threshold
+        if silent == self.silent and self._silence_checked:
             return
+        self._silence_checked = True
         self.silent = silent
         issue_id = f"silent_{self.device_id}"
         if silent:

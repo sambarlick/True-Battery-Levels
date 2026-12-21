@@ -21,7 +21,7 @@ from .const import (
     NEW_DEVICES_UNIQUE_ID,
     STORAGE_VERSION,
 )
-from .hub import Manager, options_without_device
+from .hub import Manager, delete_stale_issues, options_without_device
 from .library import DATA_LOCAL, LOCAL_STORE_KEY, async_load_library
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON]
@@ -62,7 +62,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if not hass.data.get(DATA_MIGRATING):
             await _device_store(hass, entry.data[CONF_DEVICE_ID]).async_remove()
         return
-    # Removing the integration removes every device's history and saved model settings
+    # Removing the integration removes every device's history, saved model settings and repairs
+    delete_stale_issues(hass, set())
     for device_id in entry.options.get(CONF_DEVICES, {}):
         await _device_store(hass, device_id).async_remove()
     await Store(hass, 1, LOCAL_STORE_KEY).async_remove()

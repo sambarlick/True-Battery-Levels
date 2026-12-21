@@ -12,7 +12,7 @@ Most battery devices convert voltage to a percentage with a straight line, but r
 - **Chemistry detection** from a fresh cell's voltage after each battery swap, with a manual override
 - **Battery type and count** looked up automatically from the device itself or the bundled device library, with your own setting taking priority
 - **Battery replacement detection**: Auto, Ask (raises a repair to confirm) or Off, set globally and per device
-- **Not responding** detection that learns each device's normal check-in interval
+- **Not responding** detection that learns each device's normal check-in interval; no warnings for disabled devices
 - **Discovery**: battery devices from any integration are offered in one checklist, from a single *New battery devices found* card under Discovered
 - Each battery is its own device, connected via the device it powers
 
