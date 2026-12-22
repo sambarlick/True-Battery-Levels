@@ -213,7 +213,7 @@ async def test_silence_learning(hass, freezer):
     attrs = {"battery_voltage": 1.2, "battery_size": "AAA", "battery_quantity": 1}
     d = make_device(hass, "l", "Lounge Dimmer", attrs=attrs)
     await setup_hub(hass, [d])
-    for _ in range(6):
+    for _ in range(75):  # past the 3-day learning period
         freezer.tick(timedelta(hours=1))
         hass.states.async_set("sensor.l_src_battery", "49", {"device_class": "battery", **attrs})
         async_fire_time_changed(hass)
@@ -327,7 +327,7 @@ async def test_migrates_old_per_device_entries(hass):
 
 async def _go_silent(hass, freezer, d):
     attrs = {"battery_voltage": 1.2, "battery_size": "AAA", "battery_quantity": 1}
-    for _ in range(6):
+    for _ in range(75):  # past the 3-day learning period
         freezer.tick(timedelta(hours=1))
         hass.states.async_set("sensor.l_src_battery", "49", {"device_class": "battery", **attrs})
         async_fire_time_changed(hass)
@@ -384,3 +384,57 @@ async def test_removed_device_repairs_cleared(hass):
     await setup_hub(hass, [a])
     ours = [i for (dom, i) in ir.async_get(hass).issues if dom == DOMAIN]
     assert "silent_gone123" not in ours and "replaced_gone123_1700000000" not in ours
+
+
+# ----------------------------------------------------------------------------- sleepy devices
+
+
+def _zwave_window(hass, ident="w", name="Dining Window"):
+    d = make_device(hass, ident, name, platform="zwave_js")
+    er.async_get(hass).async_get_or_create(
+        "sensor", "zwave_js", f"{ident}-last-seen", device_id=d.id,
+        original_device_class="timestamp", translation_key="last_seen",
+        suggested_object_id=f"{ident}_last_seen")
+    return d
+
+
+def _seen(hass, ident="w"):
+    hass.states.async_set(f"sensor.{ident}_last_seen", dt_util.utcnow().isoformat(), {"device_class": "timestamp"})
+
+
+async def _tick(hass, freezer, delta):
+    freezer.tick(delta)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+async def test_sleepy_device_not_flagged_after_a_few_quick_reports(hass, freezer):
+    d = _zwave_window(hass)
+    _seen(hass)
+    await setup_hub(hass, [d])
+    await _tick(hass, freezer, timedelta(minutes=5))
+    # Opened and closed a few times, minutes apart
+    for _ in range(4):
+        _seen(hass)
+        await _tick(hass, freezer, timedelta(minutes=10))
+    # Then a normal quiet night and day
+    await _tick(hass, freezer, timedelta(hours=13))
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"silent_{d.id}") is None
+
+
+async def test_long_normal_gap_is_learned(hass, freezer):
+    d = _zwave_window(hass)
+    _seen(hass)
+    await setup_hub(hass, [d])
+    # Four days of check-ins every 13 hours, with quick bursts in between
+    for _ in range(8):
+        await _tick(hass, freezer, timedelta(hours=13))
+        _seen(hass)
+        await _tick(hass, freezer, timedelta(minutes=5))
+        _seen(hass)
+        await _tick(hass, freezer, timedelta(minutes=5))
+    nr = hass.states.get("binary_sensor.dining_window_battery_not_responding")
+    assert nr.state == "off" and nr.attributes["threshold_hours"] >= 19
+    # A really dead device is still flagged
+    await _tick(hass, freezer, timedelta(hours=30))
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"silent_{d.id}") is not None

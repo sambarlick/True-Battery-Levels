@@ -72,6 +72,8 @@ MIN_GAPS = 3
 MIN_GAP_SECONDS = 60
 MIN_SILENT = timedelta(hours=2)
 DEFAULT_SILENT = timedelta(hours=24)
+LEARNING_PERIOD = timedelta(days=3)  # use the default until this much check-in history is seen
+MAX_LEARNED_GAP = timedelta(hours=48)  # longer quiet spells count as outages, not check-ins
 RECENT_READINGS = 5
 SCAN_DEBOUNCE = 15  # seconds
 

@@ -51,7 +51,9 @@ from .const import (
     DEFAULT_SILENT,
     DOMAIN,
     GAP_WINDOW,
+    LEARNING_PERIOD,
     MAX_GAPS,
+    MAX_LEARNED_GAP,
     MIN_GAP_SECONDS,
     MIN_GAPS,
     MIN_SILENT,
@@ -88,6 +90,7 @@ DEFAULT_DATA: dict[str, Any] = {
     "replacement_source": None,
     "ask_issue": None,
     "cutoff": None,  # learned per-cell cutoff voltage (v0.2)
+    "learning_since": None,  # when check-in learning (re)started
 }
 
 
@@ -132,6 +135,9 @@ class DeviceTracker:
     async def async_start(self) -> None:
         stored = await self._store.async_load() or {}
         self.data = {**DEFAULT_DATA, **stored}
+        if not self.data["learning_since"]:
+            self.data["learning_since"] = dt_util.utcnow().isoformat()
+            self._save()
 
         self._unsubs.append(
             async_track_time_interval(self.hass, self._async_poll, POLL_INTERVAL)
@@ -315,8 +321,10 @@ class DeviceTracker:
             return
         if previous and not self._first_seen_after_start:
             gap = (when - previous).total_seconds()
-            # Skip bursts, and skip gaps that were outages rather than normal quiet
-            if MIN_GAP_SECONDS <= gap <= self.silence_threshold.total_seconds():
+            # Skip bursts and outages. A gap longer than the current threshold still counts,
+            # up to a ceiling: the device came back by itself, so it was normal quiet.
+            ceiling = max(self.silence_threshold, MAX_LEARNED_GAP).total_seconds()
+            if MIN_GAP_SECONDS <= gap <= ceiling:
                 self.data["gaps"].append([when.isoformat(), gap])
         self._first_seen_after_start = False
         self.data["last_seen"] = when.isoformat()
@@ -329,7 +337,9 @@ class DeviceTracker:
     @callback
     def _evaluate_silence(self) -> None:
         gaps = [g[1] for g in self.data["gaps"]]
-        if len(gaps) >= MIN_GAPS:
+        learning_since = _parse(self.data["learning_since"]) or self._started
+        learned = dt_util.utcnow() - learning_since >= LEARNING_PERIOD
+        if learned and len(gaps) >= MIN_GAPS:
             factor = float(get_hub_options(self.hass)[CONF_SILENCE_FACTOR])
             self.silence_threshold = max(MIN_SILENT, timedelta(seconds=max(gaps) * factor))
         else:
