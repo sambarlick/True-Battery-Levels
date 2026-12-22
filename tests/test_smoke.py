@@ -438,3 +438,16 @@ async def test_long_normal_gap_is_learned(hass, freezer):
     # A really dead device is still flagged
     await _tick(hass, freezer, timedelta(hours=30))
     assert ir.async_get(hass).async_get_issue(DOMAIN, f"silent_{d.id}") is not None
+
+
+async def test_last_seen_sensor_wins_over_reloaded_states(hass, freezer):
+    d = _zwave_window(hass)
+    old = (dt_util.utcnow() - timedelta(days=5)).isoformat()
+    hass.states.async_set("sensor.w_last_seen", old, {"device_class": "timestamp"})
+    await setup_hub(hass, [d])
+    await _tick(hass, freezer, timedelta(minutes=5))
+    # A reload rewrites the battery state, but the device itself said nothing
+    hass.states.async_set("sensor.w_src_battery", "50", {"device_class": "battery"}, force_update=True)
+    await _tick(hass, freezer, timedelta(minutes=5))
+    nr = hass.states.get("binary_sensor.dining_window_battery_not_responding")
+    assert nr.attributes["last_seen"] == old and nr.state == "on"

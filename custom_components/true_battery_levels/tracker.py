@@ -297,6 +297,18 @@ class DeviceTracker:
     def _update_seen_from_states(self) -> None:
         if self.source is None:
             return
+        # The integration's own last-seen time is the most reliable signal. When there is
+        # one, it wins: a reload rewrites entity states without the device saying anything.
+        device_seen = read_last_seen(self.hass, self.source)
+        if device_seen:
+            previous = _parse(self.data["last_seen"])
+            if previous and device_seen < previous:
+                # Correct a check-in that was really a reload; not a gap to learn from
+                self.data["last_seen"] = device_seen.isoformat()
+                self._save()
+            else:
+                self._mark_seen(device_seen)
+            return
         latest: datetime | None = None
         for entity_id in self.source.seen_entities:
             state = self.hass.states.get(entity_id)
@@ -307,10 +319,6 @@ class DeviceTracker:
                 continue  # restored or written at startup, not a real report
             if latest is None or reported > latest:
                 latest = reported
-        # The integration's own last-seen time is the most reliable signal
-        device_seen = read_last_seen(self.hass, self.source)
-        if device_seen and (latest is None or device_seen > latest):
-            latest = device_seen
         if latest:
             self._mark_seen(latest)
 
