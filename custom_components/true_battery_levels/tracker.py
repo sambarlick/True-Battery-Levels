@@ -356,7 +356,13 @@ class DeviceTracker:
         if self._is_disabled():
             silent = False  # never warn about a device that is switched off or removed
         else:
-            reference = _parse(self.data["last_seen"]) or self._started
+            # A device that has never checked in counts from when tracking began, so a
+            # restart doesn't reset its clock
+            reference = (
+                _parse(self.data["last_seen"])
+                or _parse(self.data["learning_since"])
+                or self._started
+            )
             silent = dt_util.utcnow() - reference > self.silence_threshold
         if silent == self.silent and self._silence_checked:
             return

@@ -451,3 +451,15 @@ async def test_last_seen_sensor_wins_over_reloaded_states(hass, freezer):
     await _tick(hass, freezer, timedelta(minutes=5))
     nr = hass.states.get("binary_sensor.dining_window_battery_not_responding")
     assert nr.attributes["last_seen"] == old and nr.state == "on"
+
+
+async def test_never_seen_device_flagged_across_restarts(hass, freezer):
+    d = make_device(hass, "p", "Patio Door", state="unavailable")
+    hub = await setup_hub(hass, [d])
+    await _tick(hass, freezer, timedelta(hours=20))
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"silent_{d.id}") is None
+    # A reload used to restart the 24-hour clock for a device that never reported
+    assert await hass.config_entries.async_reload(hub.entry_id)
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, timedelta(hours=5))
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"silent_{d.id}") is not None
