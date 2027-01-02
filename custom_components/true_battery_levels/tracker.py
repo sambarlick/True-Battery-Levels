@@ -377,10 +377,23 @@ class DeviceTracker:
                 is_fixable=False,
                 severity=ir.IssueSeverity.WARNING,
                 translation_key="device_silent",
-                translation_placeholders={"name": self.device_name},
+                translation_placeholders=self._silent_placeholders(),
             )
         else:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+
+    def _silent_placeholders(self) -> dict[str, str]:
+        """Names and device page links for the not responding repair."""
+        device_url = f"/config/devices/device/{self.device_id}"
+        monitor = dr.async_get(self.hass).async_get_device(identifiers={(DOMAIN, self.device_id)})
+        return {
+            "name": self.device_name,
+            "device_url": device_url,
+            "monitor_name": (
+                (monitor.name_by_user or monitor.name) if monitor else None
+            ) or f"{self.device_name} Battery",
+            "monitor_url": f"/config/devices/device/{monitor.id}" if monitor else device_url,
+        }
 
     # ----- readings, replacement, chemistry --------------------------------
 

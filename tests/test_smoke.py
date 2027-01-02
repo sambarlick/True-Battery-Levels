@@ -463,3 +463,17 @@ async def test_never_seen_device_flagged_across_restarts(hass, freezer):
     await hass.async_block_till_done()
     await _tick(hass, freezer, timedelta(hours=5))
     assert ir.async_get(hass).async_get_issue(DOMAIN, f"silent_{d.id}") is not None
+
+
+async def test_not_responding_repair_links_both_devices(hass, freezer):
+    d = make_device(hass, "l", "Lounge Dimmer", attrs={"battery_voltage": 1.2})
+    await setup_hub(hass, [d])
+    await _go_silent(hass, freezer, d)
+    monitor = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, d.id)})
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"silent_{d.id}")
+    assert issue.translation_placeholders == {
+        "name": "Lounge Dimmer",
+        "device_url": f"/config/devices/device/{d.id}",
+        "monitor_name": "Lounge Dimmer Battery",
+        "monitor_url": f"/config/devices/device/{monitor.id}",
+    }

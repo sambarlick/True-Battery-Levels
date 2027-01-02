@@ -140,7 +140,7 @@
   "issues": {
     "device_silent": {
       "title": "{name} is not responding",
-      "description": "{name} has been quiet for much longer than usual. The battery may be flat, or the device may have lost its connection."
+      "description": "{name} has been quiet for much longer than usual. The battery may be flat, or the device may have lost its connection.\n\n[Open {monitor_name}]({monitor_url})\n\n[Open {name}]({device_url})"
     },
     "battery_replaced": {
       "title": "Was the battery in {name} replaced?",
