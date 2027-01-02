@@ -374,15 +374,16 @@ class DeviceTracker:
                 self.hass,
                 DOMAIN,
                 issue_id,
-                is_fixable=False,
+                is_fixable=True,
                 severity=ir.IssueSeverity.WARNING,
                 translation_key="device_silent",
-                translation_placeholders=self._silent_placeholders(),
+                translation_placeholders=self.silent_placeholders(),
+                data={"entry_id": self.entry.entry_id, "device_id": self.device_id},
             )
         else:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
-    def _silent_placeholders(self) -> dict[str, str]:
+    def silent_placeholders(self) -> dict[str, str]:
         """Names and device page links for the not responding repair."""
         device_url = f"/config/devices/device/{self.device_id}"
         monitor = dr.async_get(self.hass).async_get_device(identifiers={(DOMAIN, self.device_id)})

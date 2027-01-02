@@ -477,3 +477,31 @@ async def test_not_responding_repair_links_both_devices(hass, freezer):
         "monitor_name": "Lounge Dimmer Battery",
         "monitor_url": f"/config/devices/device/{monitor.id}",
     }
+
+
+async def test_not_responding_repair_menu(hass, freezer):
+    from homeassistant.components.repairs import repairs_flow_manager
+    from homeassistant.setup import async_setup_component
+    assert await async_setup_component(hass, "repairs", {})
+    d = make_device(hass, "l", "Lounge Dimmer", attrs={"battery_voltage": 1.2})
+    await setup_hub(hass, [d])
+    await _go_silent(hass, freezer, d)
+    monitor = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, d.id)})
+    manager = repairs_flow_manager(hass)
+    issue_id = f"silent_{d.id}"
+
+    flow = await manager.async_init(DOMAIN, data={"issue_id": issue_id})
+    assert flow["type"] == "menu" and list(flow["menu_options"]) == ["open_monitor", "open_device", "ignore"]
+    assert flow["description_placeholders"]["monitor_name"] == "Lounge Dimmer Battery"
+
+    result = await manager.async_configure(flow["flow_id"], {"next_step_id": "open_monitor"})
+    assert result["type"] == "abort" and result["reason"] == "open_monitor"
+    assert result["description_placeholders"]["monitor_url"] == f"/config/devices/device/{monitor.id}"
+    # Opening a device leaves the repair in place
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    assert issue is not None and not issue.dismissed_version
+
+    flow = await manager.async_init(DOMAIN, data={"issue_id": issue_id})
+    result = await manager.async_configure(flow["flow_id"], {"next_step_id": "ignore"})
+    assert result["reason"] == "ignored"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id).dismissed_version
